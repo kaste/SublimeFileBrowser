@@ -4,7 +4,7 @@ import tempfile
 import sublime
 from unittesting import DeferrableViewTestCase
 
-from FileBrowser.common import PARENT_SYM
+from FileBrowser.common import PARENT_SYM, SEGMENT_SEP
 from FileBrowser.show import retarget_dired_view
 
 
@@ -23,7 +23,7 @@ class HeaderNavigationTest(DeferrableViewTestCase):
         self.view.settings().set('dired_show_parent', False)
         self.view.run_command('dired_refresh')
         yield lambda: PARENT_SYM not in self.view.settings().get('dired_index')
-        self.select(sublime.Region(self.point_for(self.folder) + 2))
+        self.select(sublime.Region(self.name_point(self.folder)))
 
         self.view.run_command('dired_next_line', {'forward': False})
         yield lambda: list(self.view.sel()) == [sublime.Region(0)]
@@ -45,11 +45,11 @@ class HeaderNavigationTest(DeferrableViewTestCase):
     def test_up_handles_header_and_item_cursors_independently(self):
         self.select(
             sublime.Region(self.point_for(PARENT_SYM)),
-            sublime.Region(self.point_for(self.file) + 2),
+            sublime.Region(self.name_point(self.file)),
         )
 
         self.view.run_command('dired_next_line', {'forward': False})
-        expected = [sublime.Region(0), sublime.Region(self.point_for(self.folder) + 2)]
+        expected = [sublime.Region(0), sublime.Region(self.name_point(self.folder))]
         yield lambda: list(self.view.sel()) == expected
 
     def test_left_from_first_entry_bol_jumps_to_header_eol(self):
@@ -99,7 +99,7 @@ class HeaderNavigationTest(DeferrableViewTestCase):
     def test_header_boundary_shortcuts_preserve_other_cursors(self):
         end = self.view.line(0).b
         bol = self.point_for(PARENT_SYM)
-        point = self.point_for(self.file) + 4
+        point = self.name_point(self.file) + 2
         self.select(sublime.Region(bol), sublime.Region(point))
 
         self.view.run_command('dired_move_horizontal', {'forward': False})
@@ -145,6 +145,15 @@ class HeaderNavigationTest(DeferrableViewTestCase):
     def point_for(self, path):
         row = self.view.settings().get('dired_index').index(path)
         return self.view.text_point(row, 0)
+
+    def name_point(self, path):
+        """Where the row's name starts: after its third SEGMENT_SEP."""
+        bol = self.point_for(path)
+        text = self.view.substr(self.view.line(bol))
+        column = -1
+        for _ in range(3):
+            column = text.index(SEGMENT_SEP, column + 1)
+        return bol + column + 1
 
     def select(self, *regions):
         self.view.sel().clear()

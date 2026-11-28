@@ -20,9 +20,12 @@ from . import prompt
 from .show import show, create_dired_view, focus_rename_mode, retarget_dired_view
 from .jumping import jump_names
 
+from .common import (
+    BIT_OFF, COLUMN_SEP, SEGMENT_SEP, FLAG_OPEN, flags_text,
+    decode_flags, encode_flags, split_line, visible_len,
+)
 
 ICON    = '𝌆'
-SEPARATOR = '\u200b'
 STATS_PADDING = 2
 MIN_NAME_COL_WIDTH = 10
 
@@ -368,8 +371,8 @@ class dired_refresh(TextCommand, DiredBaseCommand):
             tab_size,
             dir_sep=display_path_separator(s),
         )
-        max_name_width = max((display_len for _, display_len, _, _ in rendered), default=0)
-        max_size_width = max((len(size_part) for _, _, size_part, _ in rendered), default=0)
+        max_name_width = max((display_len for _, display_len, *_ in rendered), default=0)
+        max_size_width = max((len(size_part) for _, _, size_part, *_ in rendered), default=0)
         name_width = max(max_name_width, MIN_NAME_COL_WIDTH) if show_stats else max_name_width
         lines = render_items(rendered, name_width, max_size_width, show_stats)
 
@@ -951,7 +954,8 @@ class dired_expand(TextCommand, DiredBaseCommand):
             line = self.view.line(current_sel)
         self.sel = Region(line.a, line.a)
         line_content = self.view.substr(line)
-        if line_content.lstrip().startswith('▾'):
+        parts = split_line(line_content)
+        if parts and parts[0][2].strip() == '▾':
             if toggle:
                 self.view.run_command('dired_fold')
             return
@@ -973,26 +977,24 @@ class dired_expand(TextCommand, DiredBaseCommand):
 
         directory_prefix, term, extension = active_filter_query(settings)
         entries, err = self.walkdir(path, depth=indentation_level + 1, directory_prefix=directory_prefix)
-        _base_timestamp = None
-        if SEPARATOR in line_content:
-            stats_part = line_content.split(SEPARATOR, 1)[1].strip()
-            parts = stats_part.split(' ', 1)
-            if len(parts) == 2:
-                _base_timestamp = parts[1].strip()
         drive, tail = os.path.splitdrive(path)
         if tail in (os.sep, ''):
             display_name = drive
         else:
             display_name = basename(path.rstrip(os.sep))
+        # The root line is re-rendered; keep the flags and mtime it was listed with.
+        root_flags = decode_flags(parts[0][1]) if parts else 0
+        root_mtime = parts[1][1].strip() if parts and parts[1] else None
         root_entry = ListingItem(
             display_name,
             path,
             True,
             9999,  # size not shown for dirs
-            _base_timestamp,
+            root_mtime,
             indentation_level,
             expanded=True,
-            note=err or ('' if entries else empty_note(self.hidden_in_empty(path)))
+            note=err or ('' if entries else empty_note(self.hidden_in_empty(path))),
+            flags=root_flags,
         )
         entries, _ = filter_entries(entries, term, extension, first_match_depth=len(directory_prefix))
         entries = [root_entry] + entries
@@ -1002,8 +1004,8 @@ class dired_expand(TextCommand, DiredBaseCommand):
             tab_size,
             dir_sep=display_path_separator(settings),
         )
-        max_name_width = max((display_len for _, display_len, _, _ in rendered), default=0)
-        max_size_width = max((len(size_part) for _, _, size_part, _ in rendered), default=0)
+        max_name_width = max((display_len for _, display_len, *_ in rendered), default=0)
+        max_size_width = max((len(size_part) for _, _, size_part, *_ in rendered), default=0)
         desired_name_width = max(max_name_width, MIN_NAME_COL_WIDTH) if show_stats else max_name_width
         if show_stats and (
             desired_name_width > name_width_setting or max_size_width > size_width_setting
@@ -1228,11 +1230,20 @@ class dired_fold(TextCommand, DiredBaseCommand):
             self.index = self.index[:start_line] + self.index[end_line:]
             v.settings().set('dired_index', self.index)
 
-        name_point  = self._get_name_point(line)
-        icon_region = Region(name_point - 2, name_point - 1)
+        # Update the icon, the OPEN flag and its letter in the attrs column (the
+        # last one).  Each change replaces one character, so the points stay valid.
+        open_bit = FLAG_OPEN.bit_length() - 1
+        changes = [
+            (self._get_icon_point(line), '▸'),
+            (self._get_flags_point(line) + open_bit, BIT_OFF),
+        ]
+        line_text = v.substr(line)
+        if COLUMN_SEP in line_text:
+            changes.append((line.a + line_text.rindex(COLUMN_SEP) + 1 + open_bit, '-'))
 
         v.set_read_only(False)
-        v.replace(edit, icon_region, '▸')
+        for point, char in changes:
+            v.replace(edit, Region(point, point + 1), char)
         # Apply the change to the indented region: either actually collapse
         # (remove it) or blank it out with spaces to preserve alignment.
         replacement = '' if collapse else ' ' * indented_region.size()
@@ -1669,31 +1680,43 @@ def _format_path_for_display(path: str, settings) -> str:
 
 
 def format_items(items, show_stats, tab_size, dir_sep: str):
+    '''Build the item column of each line (see the layout in common.py):
+    'indent,flags,icon,name,note' with SEGMENT_SEP for ','.'''
     rendered = []
     new_index = []
+    seg = SEGMENT_SEP
     for e in items:
         indent = '\t' * e.depth
         if e.is_dir:
             icon = '▾' if e.expanded else '▸'
-            note = f'\t<{e.note}>' if e.note else ''
-            base_line = f"{indent}{icon} {e.name}{dir_sep}{note}"
+            name = f"{e.name}{dir_sep}"
         else:
-            base_line = f"{indent}≡ {e.name}"
-        display_len = len(base_line.expandtabs(tab_size))
+            icon = '≡'
+            name = e.name
+        note = f'<{e.note}>' if e.note else ''
+        # Padding belongs before a separator: the icon's space before the
+        # name, the tab before a note.
+        pad = '\t' if note else ''
+        flags = e.flags | FLAG_OPEN if e.expanded else e.flags
+        base_line = f"{indent}{seg}{encode_flags(flags)}{seg}{icon} {seg}{name}{pad}{seg}{note}"
+        display_len = visible_len(base_line, tab_size)
         size_part, timestamp = format_stats(e, show_stats)
-        rendered.append((base_line, display_len, size_part, timestamp))
+        attrs_part = flags_text(flags)
+        rendered.append((base_line, display_len, size_part, timestamp, attrs_part))
         new_index.append(e.full_path)
     return rendered, new_index
 
 
 def render_items(items, name_width, size_width, show_stats):
+    '''Append the stats columns: each one starts with COL, and either all of
+    them are present or none (stats off, or nothing to show).'''
     lines = []
-    for base_line, display_len, size_part, timestamp in items:
+    for base_line, display_len, size_part, timestamp, attrs_part in items:
         if show_stats and size_part:
             padding = max(name_width - display_len + STATS_PADDING, STATS_PADDING)
-            size_aligned = size_part.rjust(size_width)
-            stats_segment = size_aligned if not timestamp else f"{size_aligned}  {timestamp}"
-            lines.append(f"{base_line}{' ' * padding}{SEPARATOR}{stats_segment}")
+            columns = [size_part.rjust(size_width), timestamp, attrs_part]
+            stats = f"  {COLUMN_SEP}".join(columns)
+            lines.append(f"{base_line}{' ' * padding}{COLUMN_SEP}{stats}")
         else:
             lines.append(base_line)
     return lines

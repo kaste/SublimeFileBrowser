@@ -146,7 +146,13 @@
   "tab_size": 3,
   "rulers": [],
   "draw_unicode_white_space": "none",
-  "caret_extra_width": 0 // extra caret width causes partially hidden chars
+  "caret_extra_width": 0, // extra caret width causes partially hidden chars
   // "font_face": "comic sans",
   // "font_size": 13,
+
+  // Useful for Debugging
+  // "font_face": "Consolas",
+  // "draw_white_space": ["all"],
+  // "control_character_style": "hex", // or "names"
+  // "draw_unicode_white_space": "all",
 }

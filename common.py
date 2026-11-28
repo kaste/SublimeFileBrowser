@@ -29,12 +29,121 @@ FILE_ATTRIBUTE_HIDDEN = 0x2
 FILE_ATTRIBUTE_SYSTEM = 0x4
 
 
+# --- Line layout -------------------------------------------------------------------
+# COLUMN_SEP (here: '|') starts an aligned column. SEGMENT_SEP (here: ',') separates
+# segments of a column without affecting alignment. Note: The characters are only
+# invisible because dired views set "draw_unicode_white_space": "none".
+#
+#   '            Item           |Size|Mtime|Attrs'
+#   'Indent,Flags,Icon,Name,Note|Size|Mtime|Attrs'
+#
+# See MODEL-LINE-STRUCTURE.md for details.
+# -----------------------------------------------------------------------------------
+
+# Line Structure Info
+COLUMN_SEP      = chr(0x2063)   # INVISIBLE SEPARATOR
+SEGMENT_SEP     = chr(0x200B)   # ZERO WIDTH SPACE
+BIT_ON          = chr(0x200D)   # ZERO WIDTH JOINER
+BIT_OFF         = chr(0x200C)   # ZERO WIDTH NON-JOINER
+# Debug: Sublime doesn't draw a marker for U+200D.  To see every bit, swap in
+# these two lines, and `on`/`off` in dired.sublime-syntax:
+# BIT_ON        = chr(0x2064)   # INVISIBLE PLUS
+# BIT_OFF       = chr(0x2060)   # WORD JOINER
+ITEM_SEGS       = 5             # indent, flags, icon, name, note
+FLAG_WIDTH      = 8             # Number of Bits/Characters in the Flags Segment
+
+# Flag Column Bits in order
+FLAG_DIR        = 1 << 0        # expandable item
+FLAG_LINK       = 1 << 1        # symlink/junction/mount-point
+#LAG_EXEC       = 1 << 2        # reserved (EXEC)
+FLAG_HIDDEN     = 1 << 3        # H hides it: the Windows attribute (scan) or a pattern (filter)
+FLAG_SYSTEM     = 1 << 4        # system attribute (Windows)
+#LAG_NONE       = 1 << 5        # unused (was EXCLUDED, see MODEL-LINE-STRUCTURE.md)
+FLAG_OPEN       = 1 << 6        # if item is expanded (state in view)
+#LAG_NONE       = 1 << 7        # unused
+
+# Visible representations of Flags (Attrs Column)
+FLAG_LETTERS    = 'dl-hs-o-'
+
+# To calculate the visible length of the line
+_STRIP_INVISIBLES = dict.fromkeys(map(ord, COLUMN_SEP + SEGMENT_SEP + BIT_ON + BIT_OFF))
+
+# Icons
+SYM_FILE        = '≡'
+SYM_DIR         = '▸'
+SYM_DIR_OPEN    = '▾'
+
+
+# Sublime regexes for view.find_all, derived from the characters above
+def _rx(chars):
+    r'''chr(0x200B) -> \x{200B}, so printed patterns stay readable.'''
+    return ''.join(r'\x{%04X}' % ord(c) for c in chars)
+
+
+RX_SEG          = _rx(SEGMENT_SEP)
+RX_BIT          = '[' + _rx(BIT_OFF + BIT_ON) + ']'
+RX_TO_ICON      = rf'^\t*{RX_SEG}{RX_BIT}*{RX_SEG}'  # up to the SEG before the icon
+RX_EXPANDED_DIR = RX_TO_ICON + SYM_DIR_OPEN
+
+# Python regex: the indent and icon of a Rename row, which has no separators
+RE_RENAME_PREFIX = re.compile('[ \t]*[' + SYM_FILE + SYM_DIR + SYM_DIR_OPEN + '] ')
+
+
+def encode_flags(flags: int) -> str:
+    return ''.join(BIT_ON if flags >> i & 1 else BIT_OFF for i in range(FLAG_WIDTH))
+
+
+def flags_text(flags: int) -> str:
+    '''The flags as visible letters, e.g. 'dl-h--o-'.'''
+    return ''.join(c if flags >> i & 1 else '-' for i, c in enumerate(FLAG_LETTERS))
+
+
+def decode_flags(segment: str) -> int:
+    return sum(1 << i for i, ch in enumerate(segment) if ch == BIT_ON)
+
+
+def split_line(text: str) -> tuple[list[str], list[str]] | None:
+    '''Split an item line into the segments of its item column
+    [Indent, Flags, Icon, Name, Note] and its stats columns.  Nothing is stripped.
+
+    Returns None for non-item lines (header, parent) and for item lines that
+    don't match the layout, e.g. because a name contains a separator.'''
+    item_col, *stats = text.split(COLUMN_SEP)
+    segments = item_col.split(SEGMENT_SEP)
+    if len(segments) != ITEM_SEGS:
+        return None
+    return segments, stats
+
+
+def name_field(segments: list[str]) -> str:
+    '''The name from split_line()'s segments, without the padding before a note.'''
+    return segments[3].rstrip('\t')
+
+
+def visible_len(text: str, tab_size: int) -> int:
+    '''Display width of text: structure characters are zero-width and, as
+    Sublime does, don't count for tab stops.'''
+    return len(visible_text(text).expandtabs(tab_size))
+
+
+def visible_text(text: str) -> str:
+    '''Text without the structure characters, e.g. the indent and icon.'''
+    return text.translate(_STRIP_INVISIBLES)
+
+
+def visible_rowcol(view, point: int) -> tuple[int, int]:
+    '''Row and column of point, not counting the structure characters, e.g.
+    where it lands on a Rename row.'''
+    line_start = view.line(point).a
+    return view.rowcol(point)[0], len(visible_text(view.substr(Region(line_start, point))))
+
+
 class EntryInfo(NamedTuple):
     name: str
     is_dir: bool
     size: int | None
     mtime: float | None
-    attributes: int = 0
+    flags: int = 0
 
 
 class ListingItem(NamedTuple):
@@ -46,6 +155,7 @@ class ListingItem(NamedTuple):
     depth: int
     expanded: bool
     note: str
+    flags: int = 0
 
 if NT:
     import ctypes
@@ -148,7 +258,7 @@ def dynamic_width(view, lo=0.25, hi=0.5):
         # Use the last line as a proxy for the widest tabular row.
         last_region = view.line(view.size())
         line_text = view.substr(last_region).rstrip('\n')
-        line_len = len(line_text)
+        line_len = visible_len(line_text, s.get('tab_size') or 4)
         # Cut the date away
         chars = line_len - 14
     else:
@@ -284,7 +394,7 @@ class DiredBaseCommand:
         if extreme == "bof":
             ext_region = Region(files.a, files.a)
         else:
-            name_point = self.view.extract_scope(self.view.line(files.b).a + 2).a
+            name_point = self._get_name_point(self.view.line(files.b))
             ext_region = Region(name_point, name_point)
         self.view.sel().add(ext_region)
         self.view.show_at_center(ext_region)
@@ -331,13 +441,30 @@ class DiredBaseCommand:
         return self.view.line(pt)
 
     def _get_name_point(self, line):
-        '''Return point at which filename starts (i.e. after icon & whitespace)'''
-        scope = self.view.scope_name(line.a)
-        if 'indent' in scope:
-            name_point = self.view.extract_scope(line.a).b
-        else:
-            name_point = line.a
-        return name_point + (2 if 'parent_dir' not in scope else 0)
+        '''Start of the name, or of the line if it's not an item.'''
+        point = self._point_after_segment(line, 3)
+        if point == line.a:  # no separators: a Rename row, or not an item
+            match = RE_RENAME_PREFIX.match(self.view.substr(line))
+            if match:
+                point += match.end()
+        return point
+
+    def _get_flags_point(self, line):
+        '''Start of the flags, or of the line if it's not an item.'''
+        return self._point_after_segment(line, 1)
+
+    def _get_icon_point(self, line):
+        '''Start of the icon, or of the line if it's not an item.'''
+        return self._point_after_segment(line, 2)
+
+    def _point_after_segment(self, line, nth):
+        text = self.view.substr(line)
+        idx = -1
+        for _ in range(nth):
+            idx = text.find(SEGMENT_SEP, idx + 1)
+            if idx < 0:
+                return line.a
+        return line.a + idx + 1
 
     def show_parent(self):
         return self.view.settings().get('dired_show_parent', False)
@@ -599,13 +726,13 @@ class DiredBaseCommand:
                     note = sub_err or ('' if sub_entries else empty_note(sub_hidden))
                     entries.append(ListingItem(
                         info.name, full_path, True, info.size, info.mtime,
-                        depth, True, note
+                        depth, True, note, info.flags
                     ))
                     entries.extend(sub_entries)
                 else:
                     entries.append(ListingItem(
                         info.name, full_path, info.is_dir, info.size, info.mtime,
-                        depth, False, ""
+                        depth, False, "", info.flags
                     ))
 
             return entries, '', 0 if infos else len(candidates)
@@ -647,18 +774,24 @@ class DiredBaseCommand:
             self, 'show_system', settings.get('dired_show_system_files', True)
         )
 
-        system_mask = 0 if show_system else FILE_ATTRIBUTE_SYSTEM
-        hidden_mask = 0 if show_hidden else FILE_ATTRIBUTE_HIDDEN
+        system_mask = 0 if show_system else FLAG_SYSTEM
+        hidden_mask = 0 if show_hidden else FLAG_HIDDEN
+        # Read the patterns even when hidden items are shown: they are
+        # flagged then, not filtered.  Only once a directory was read, though.
         sidebar = None
-        hidden_match = None
-        if not show_hidden:
-            sidebar = SidebarExcludes(context_view or self.view)
-            hidden_patterns = settings.get('dired_hidden_files_patterns') or []
-            if isinstance(hidden_patterns, str):
-                hidden_patterns = [hidden_patterns]
-            hidden_match = _compile_fnmatch(
-                tuple(p for p in hidden_patterns if isinstance(p, str))
-            )
+        normcase = os.path.normcase
+        hidden_patterns = settings.get('dired_hidden_files_patterns') or []
+        if isinstance(hidden_patterns, str):
+            hidden_patterns = [hidden_patterns]
+        hidden_match = _compile_fnmatch(
+            tuple(p for p in hidden_patterns if isinstance(p, str))
+        )
+
+        def hidden_by_pattern(entry: EntryInfo, kept: set[EntryInfo]) -> bool:
+            """Sublime's exclude patterns (`kept` is what they keep), or
+            dired_hidden_files_patterns."""
+            return (entry not in kept
+                    or bool(hidden_match and hidden_match(normcase(entry.name))))
 
         def scan(
             path: str, *, sortfunc=NATURAL_SORT, fresh=False, transient=False
@@ -666,22 +799,29 @@ class DiredBaseCommand:
             """Return the visible entries, sorted, and those H would show.
 
             The visible entries are a subset of the second list, which leaves
-            out only the system files, as H doesn't show them.
+            out only the system files, as H doesn't show them.  Both carry
+            FLAG_HIDDEN for everything H hides.
             """
+            nonlocal sidebar
+            # The listing has the file system's FLAG_HIDDEN (the attribute) ...
             entries = listings.read(path, fresh=fresh, transient=transient)
             if not path:  # drive listing
                 return sorted(entries, key=NATURAL_SORT), entries
 
             if system_mask:  # not part of the H toggle
-                entries = [e for e in entries if not e.attributes & system_mask]
+                entries = [e for e in entries if not e.flags & system_mask]
+            if sidebar is None:
+                sidebar = SidebarExcludes(context_view or self.view)
+            # ... and the patterns add their part.  Flag both lists alike, so
+            # H's hint can still compare them.
+            kept = set(sidebar.visible(path, entries))
+            entries = [
+                e._replace(flags=e.flags | FLAG_HIDDEN) if hidden_by_pattern(e, kept) else e
+                for e in entries
+            ]
             visible = entries
             if hidden_mask:
-                visible = [e for e in visible if not e.attributes & hidden_mask]
-            if sidebar:
-                visible = sidebar.visible(path, visible)
-            if hidden_match:
-                normcase = os.path.normcase
-                visible = [e for e in visible if not hidden_match(normcase(e.name))]
+                visible = [e for e in visible if not e.flags & hidden_mask]
             return sorted(visible, key=sortfunc), entries
 
         return scan
@@ -689,7 +829,7 @@ class DiredBaseCommand:
     def recreate_dired_expanded_paths_from_view(self):
         # Update persisted expanded paths based on current view state
         # Collect current expanded directory paths from visible arrows
-        regions = self.view.find_all(r'^\s*▾')
+        regions = self.view.find_all(RX_EXPANDED_DIR)
         if regions:
             self.load_index()
             paths = []
@@ -749,15 +889,11 @@ class DiredBaseCommand:
         '''item is Unicode'''
         fname = re.escape(basename(os.path.abspath(item)) or item.rstrip(os.sep))
         if item[-1] == os.sep:
-            pattern = r'^\s*[▸▾] '
-            # The displayed directory separator in the view may be forced via
-            # settings (e.g. always show "/" on Windows). Be tolerant when
-            # locating an item by matching both slashes.
-            sep = r'[/\\]'
+            # The displayed separator is configurable (dired_display_path_separator).
+            icons, dir_sep = SYM_DIR + SYM_DIR_OPEN, r'[/\\]'
         else:
-            pattern = r'^\s*≡ '
-            sep = ''
-        return self.view.find_all('%s%s%s' % (pattern, fname, sep))
+            icons, dir_sep = SYM_FILE, ''
+        return self.view.find_all(f'{RX_TO_ICON}[{icons}] {RX_SEG}{fname}{dir_sep}')
 
     def _add_sels(self, sels=None):
         fbs = self.view.find_by_selector
@@ -1074,10 +1210,35 @@ class DirectoryListings:
 listings = DirectoryListings()
 
 
+def _is_link(entry: os.DirEntry, stat_res: os.stat_result | None) -> bool:
+    '''Symlinks, plus junctions and mount points on Windows (not covered by
+    is_symlink()).'''
+    try:
+        if entry.is_symlink():
+            return True
+    except OSError:
+        pass
+    return bool(NT and stat_res and stat_res.st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT)
+
+
+def _scan_flags(entry: os.DirEntry, is_directory: bool, stat_res: os.stat_result | None) -> int:
+    '''File system flags only, because scans are shared across views.'''
+    flags = FLAG_DIR if is_directory else 0
+    if _is_link(entry, stat_res):
+        flags |= FLAG_LINK
+    if NT:
+        attrs = getattr(stat_res, 'st_file_attributes', 0)
+        if attrs & FILE_ATTRIBUTE_HIDDEN:  # the file system's part, patterns come in the filter
+            flags |= FLAG_HIDDEN
+        if attrs & FILE_ATTRIBUTE_SYSTEM:
+            flags |= FLAG_SYSTEM
+    return flags
+
+
 def _do_scandir(path: str) -> list[EntryInfo]:
     if not path:
         return [
-            EntryInfo(f"{drive}:", True, None, None)
+            EntryInfo(f"{drive}:", True, None, None, FLAG_DIR)
             for drive in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
             if isdir(f"{drive}:")
         ]
@@ -1097,10 +1258,10 @@ def _do_scandir(path: str) -> list[EntryInfo]:
                 is_directory = False
 
             is_directory = is_directory or is_windows_directory_link(stat_res)
+            flags = _scan_flags(entry, is_directory, stat_res)
             size = stat_res.st_size if stat_res and not is_directory else None
             mtime = stat_res.st_mtime if stat_res else None
-            attrs = getattr(stat_res, 'st_file_attributes', 0)
-            items.append(EntryInfo(name, is_directory, size, mtime, attrs))
+            items.append(EntryInfo(name, is_directory, size, mtime, flags))
 
     return items
 

@@ -37,6 +37,9 @@ if NT:
         set_file_clipboard,
     )
 
+# Line structure, kept apart from the upstream imports above.
+from .common import split_line, visible_rowcol, visible_text
+
 
 class dired_create(TextCommand, DiredBaseCommand):
     def run(self, edit, which=None):
@@ -163,7 +166,7 @@ class dired_rename(TextCommand, DiredBaseCommand):
 
         root = self.get_path()
         view = self.view
-        selections = [(view.rowcol(r.a), view.rowcol(r.b)) for r in view.sel()]
+        selections = [(visible_rowcol(view, r.a), visible_rowcol(view, r.b)) for r in view.sel()]
         index = self.get_all()
         lines = view.substr(Region(0, view.size())).split('\n')
         if len(index) != len(lines):
@@ -178,7 +181,8 @@ class dired_rename(TextCommand, DiredBaseCommand):
                 continue
             entries.append(entry)
             line = view.line(view.text_point(row, 0))
-            prefix = view.substr(Region(line.a, self._get_name_point(line)))
+            # Rename rows keep only the visible indent and icon of the listing.
+            prefix = visible_text(view.substr(Region(line.a, self._get_name_point(line))))
             name_points.append((row, len(prefix)))
             lines[row] = prefix + listed_name(entry)
             if entry.endswith(os.sep):
@@ -636,8 +640,8 @@ class dired_paste_files(TextCommand, DiredBaseCommand):
 
 def is_directory_expanded(view):
     line_region = view.line(view.sel()[0].a)
-    line_content = view.substr(line_region)
-    return '▾' in line_content
+    parts = split_line(view.substr(line_region))
+    return bool(parts) and parts[0][2].strip() == '▾'
 
 
 class dired_paste_files_to(TextCommand, DiredBaseCommand):

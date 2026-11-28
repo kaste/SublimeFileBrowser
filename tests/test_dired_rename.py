@@ -7,7 +7,7 @@ import sublime
 from unittesting import DeferrableViewTestCase
 
 from FileBrowser import dired_file_operations as operations
-from FileBrowser.common import BROWSE_SYNTAX
+from FileBrowser.common import BROWSE_SYNTAX, COLUMN_SEP, SEGMENT_SEP
 from FileBrowser.show import retarget_dired_view, show
 
 
@@ -45,7 +45,8 @@ class DiredRenameTest(DeferrableViewTestCase):
             index = settings.get('dired_index')
             row = index.index(str(child))
             self.view.sel().clear()
-            self.view.sel().add(sublime.Region(self.view.text_point(row, 4)))
+            # One character into the name; Rename rows show it after '\t≡ '.
+            self.view.sel().add(sublime.Region(self.name_point(row) + 1))
             self.view.run_command('dired_rename')
             self.assertEqual(self.view.rowcol(self.view.sel()[0].b), (row, 4))
             self.assertEqual(settings.get('dired_index'), index)
@@ -65,7 +66,10 @@ class DiredRenameTest(DeferrableViewTestCase):
             self.assertTrue(target.is_file())
             self.assertIn(str(target), settings.get('dired_index'))
             self.assertEqual(settings.get('dired_show_stats'), stats)
-            self.assertEqual(self.line(row).count('\u200b'), 2 if stats else 1)
+            # The three stats columns are back, or still off; the name brings
+            # a COLUMN_SEP of its own.
+            stats_columns = self.line(row).count(COLUMN_SEP) - target.name.count(COLUMN_SEP)
+            self.assertEqual(stats_columns, 3 if stats else 0)
 
     def test_caret_in_the_stats_column_stays_on_its_row(self):
         with tempfile.TemporaryDirectory() as root:
@@ -390,6 +394,14 @@ class DiredRenameTest(DeferrableViewTestCase):
 
     def line(self, row):
         return self.view.substr(self.view.line(self.view.text_point(row, 0)))
+
+    def name_point(self, row):
+        """Where a listing row's name starts: after its third SEGMENT_SEP."""
+        text = self.line(row)
+        column = -1
+        for _ in range(3):
+            column = text.index(SEGMENT_SEP, column + 1)
+        return self.view.text_point(row, column + 1)
 
     def refused(self):
         """Map the row of each annotated name to its reason."""

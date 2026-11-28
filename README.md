@@ -513,6 +513,64 @@ alone. Don't edit generated files. The Jump List uses your active
 scheme directly. To give it a different scheme, set `color_scheme` in
 `Packages/User/dired_jumplist.sublime-settings`. The help panel keeps its bundled scheme.
 
+
+#### [DRAFT] Colors based on hidden column
+
+Items also carry scopes for their flags, independent of `dired_show_stats`:
+- `dired.hidden`: everything <kbd>H</kbd> hides, visible while hidden files are
+  shown: the Windows "hidden" attribute, Sublime's exclude patterns and
+  `dired_hidden_files_patterns` (e.g. dotfiles with `".*"`).
+- `dired.fileattr.system`: the Windows "system" attribute. Items with both
+  ("superhidden") get both scopes.
+- `dired.link`: symlinks (all platforms) and junctions (Windows). Hard links
+  are not marked.
+
+These scopes cover the item line except for the indent and come *before* the
+name scopes, so a rule needs to name the part it colors to win over broad
+rules like `string`. Combinations are plain selectors:
+
+```jsonc
+// e.g. Packages/User/Mariana.sublime-color-scheme
+{
+    "rules": [
+        {
+            "name": "Hidden item",
+            "scope": "dired.hidden string.name - dired.fileattr.system",
+            "foreground": "color(var(green) a(0.6) s(+ 10%))"
+        },
+        {
+            "name": "System item",
+            "scope": "dired.fileattr.system string.name - dired.hidden",
+            "foreground": "color(var(blue5) s(+ 10%))"
+        },
+        {
+            "name": "Hidden system item",
+            "scope": "dired.hidden dired.fileattr.system string.name",
+            "foreground": "color(var(blue5) a(0.6) s(+ 10%))"
+        },
+        {
+            "name": "Link",
+            "scope": "dired.link string.name",
+            "font_style": "italic"
+        }
+    ]
+}
+```
+
+`string.name` also covers the stats columns. If your color scheme has its own
+`string.name.*` rules, you may need longer selectors, e.g.
+`dired.hidden string.name.file.extension.dired`.
+
+`var()` and `color()` adjustments such as `a(0.6)` only work in a
+`.sublime-color-scheme`. A `.tmTheme` needs fixed colors, see
+`dired.hidden-tmTheme` in this package.
+
+Item lines contain invisible characters that encode these flags and the
+column layout. They are only invisible because dired views set
+`"draw_unicode_white_space": "none"`; don't override that setting for dired
+views.
+
+
 #### Customizing UI Elements
 If you don't like `⠤` symbol and want to hide it (then you should use keyboard binding `backspace`
 to go to parent directory) you can do it in your user settings file (`Preferences` →
