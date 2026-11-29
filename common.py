@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 import os
 import sys
+import stat
 from os.path import isdir, join, basename
 import fnmatch
 from collections import OrderedDict
@@ -222,6 +223,27 @@ def sync_view_watches(view):
         emit_event('set_paths', (view.id(), paths + ([root] if root != 'ThisPC\\' else [])))
     else:
         emit_event('stop_watch', view.id())
+
+
+def path_error(path, error):
+    if isinstance(error, PermissionError):
+        return 'Access denied'
+    if isinstance(error, (FileNotFoundError, NotADirectoryError)):
+        try:
+            info = os.lstat(os.path.normpath(path))  # inspect the entry, not its target
+        except OSError:
+            pass
+        else:
+            if NT and info.st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT:
+                return 'Junction target does not exist'
+            if stat.S_ISLNK(info.st_mode):
+                return 'Symlink target does not exist'
+    return None
+
+
+def is_windows_directory_link(info):
+    return bool(NT and info and info.st_file_attributes & stat.FILE_ATTRIBUTE_DIRECTORY
+                and info.st_reparse_tag in (stat.IO_REPARSE_TAG_SYMLINK, stat.IO_REPARSE_TAG_MOUNT_POINT))
 
 
 class DiredBaseCommand:
@@ -539,7 +561,7 @@ class DiredBaseCommand:
         try:
             infos = self._our_scandir(dir_path, sortfunc=sortfunc, transient=transient or auto_expand != 0)
         except OSError as error:
-            return [], self._format_os_error(error)
+            return [], path_error(dir_path, error) or self._format_os_error(error)
 
         # A binary pattern like '.venv/*' excludes the contents, not the directory name.
         skip_contents = {p[:-2] for p in self.view.settings().get('binary_file_patterns', [])
@@ -964,6 +986,7 @@ def _do_scandir(path: str) -> list[EntryInfo]:
             except OSError:
                 is_directory = False
 
+            is_directory = is_directory or is_windows_directory_link(stat_res)
             size = stat_res.st_size if stat_res and not is_directory else None
             mtime = stat_res.st_mtime if stat_res else None
             attrs = getattr(stat_res, 'st_file_attributes', 0)

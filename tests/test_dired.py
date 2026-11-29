@@ -182,6 +182,28 @@ class CachedStatusTest(unittest.TestCase):
             api.save_settings.assert_not_called()
 
 
+class UnavailableItemTest(unittest.TestCase):
+    def test_broken_symlink_is_distinct_from_missing_item(self):
+        with tempfile.TemporaryDirectory() as root:
+            link = os.path.join(root, 'link')
+            missing = os.path.join(root, 'missing')
+            try:
+                os.symlink(missing, link, target_is_directory=True)
+            except OSError as error:
+                self.skipTest(str(error))
+            self.assertEqual(dired.unavailable_item_message(link), 'Symlink target does not exist')
+            self.assertEqual(dired.unavailable_item_message(missing), 'File does not exist (missing)')
+            self.assertEqual(common.DiredBaseCommand().walkdir(link + os.sep),
+                             ([], 'Symlink target does not exist'))
+            entry, = common._do_scandir(root)
+            self.assertEqual(entry.is_dir, common.NT)
+            self.assertEqual(existing_directories([link + os.sep]), [link + os.sep] if common.NT else [])
+
+    def test_denied_is_not_missing(self):
+        with mock.patch.object(os, 'stat', side_effect=PermissionError()):
+            self.assertEqual(dired.unavailable_item_message('denied'), 'Access denied')
+
+
 class ExistingDirectoriesTest(unittest.TestCase):
     def test_discards_directory_renamed_since_last_refresh(self):
         with tempfile.TemporaryDirectory() as root:
