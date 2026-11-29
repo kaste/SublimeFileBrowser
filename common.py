@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 import os
 import sys
+import stat
 from os.path import isdir, join, basename
 import fnmatch
 from itertools import chain, repeat
@@ -208,6 +209,27 @@ def emit_event(event_type: str, payload: object):
     observer = getattr(fs_observer, 'observer', None)
     if observer:
         observer.post(event_type, payload)
+
+
+def path_error(path, error):
+    if isinstance(error, PermissionError):
+        return 'Access denied'
+    if isinstance(error, (FileNotFoundError, NotADirectoryError)):
+        try:
+            info = os.lstat(os.path.normpath(path))  # inspect the entry, not its target
+        except OSError:
+            pass
+        else:
+            if NT and info.st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT:
+                return 'Junction target does not exist'
+            if stat.S_ISLNK(info.st_mode):
+                return 'Symlink target does not exist'
+    return None
+
+
+def is_windows_directory_link(info):
+    return bool(NT and info and info.st_file_attributes & stat.FILE_ATTRIBUTE_DIRECTORY
+                and info.st_reparse_tag in (stat.IO_REPARSE_TAG_SYMLINK, stat.IO_REPARSE_TAG_MOUNT_POINT))
 
 
 class DiredBaseCommand:
@@ -539,7 +561,7 @@ class DiredBaseCommand:
         try:
             infos = self._our_scandir(target, sortfunc=sortfunc, in_search=auto_expand != 0)
         except OSError as error:
-            return [], self._format_os_error(error)
+            return [], path_error(dir_path, error) or self._format_os_error(error)
 
         entries: list[ListingItem] = []
         for info in infos:
@@ -904,6 +926,7 @@ def _do_scandir(
             except OSError:
                 is_directory = False
 
+            is_directory = is_directory or is_windows_directory_link(stat_res)
             if is_directory and name in dir_patterns:
                 continue
 

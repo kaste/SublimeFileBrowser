@@ -12,7 +12,7 @@ from sublime_plugin import EventListener, WindowCommand, TextCommand
 
 from .common import (
     DiredBaseCommand, ListingItem, calc_width, display_path, emit_event, get_group, hijack_window,
-    history_replace, set_proper_scheme, NT, PARENT_SYM, rx_fuzzy_match)
+    history_replace, set_proper_scheme, NT, PARENT_SYM, rx_fuzzy_match, path_error, is_windows_directory_link)
 from . import prompt
 from .show import show, create_dired_view, retarget_dired_view
 from .jumping import jump_names
@@ -565,9 +565,7 @@ class dired_select(TextCommand, DiredBaseCommand):
         elif exists(fqn):  # ignore 'item <error>'
             return window.open_file(fqn, sublime.FORCE_GROUP, group=-1)
         else:
-            sublime.status_message(
-                'File does not exist ({0})'.format((basename(fqn.rstrip(os.sep)) or fqn))
-            )
+            sublime.status_message(unavailable_item_message(fqn))
         return None
 
     def focus_other_group(self, window):
@@ -707,8 +705,7 @@ class dired_preview(dired_select):
                         v.close()
                 when_loaded(other_view, lambda: window.focus_view(dired_view))
         else:
-            sublime.status_message(
-                'File does not exist ({0})'.format(basename(fqn.rstrip(os.sep)) or fqn))
+            sublime.status_message(unavailable_item_message(fqn))
 
 
 views_yet_to_get_loaded = defaultdict(list)
@@ -1512,9 +1509,30 @@ class dired_doubleclick(TextCommand, DiredBaseCommand):
                 view.run_command("dired_select", {"other_group": True})
 
 
+def unavailable_item_message(path):
+    try:
+        os.stat(os.path.normpath(path))
+    except OSError as error:
+        message = path_error(path, error)
+        if message:
+            return message
+        if not isinstance(error, (FileNotFoundError, NotADirectoryError)):
+            return str(error)
+    return 'File does not exist ({0})'.format(basename(path.rstrip(os.sep)) or path)
+
+
 def existing_directories(paths):
     """Deduplicate directory paths and discard paths removed since the last refresh."""
-    return list(dict.fromkeys(path for path in paths if isdir(path)))
+    return list(dict.fromkeys(path for path in paths if isdir(path) or directory_link_remains(path)))
+
+
+def directory_link_remains(path):
+    if NT:
+        try:
+            return is_windows_directory_link(os.lstat(os.path.normpath(path)))
+        except OSError:
+            pass
+    return False
 
 
 def format_stats(entry: ListingItem, show_stats: bool, date_format='%d.%m.%Y %H:%M'):
