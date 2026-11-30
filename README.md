@@ -483,8 +483,9 @@ Sublime resolves the scope normally, using the default foreground if no rule mat
 
 FileBrowser generates `Packages/User/FileBrowser/<scheme>.sublime-color-scheme`
 for Sublime to load, including both schemes when using automatic light/dark
-switching. Don't edit those generated files. Help, the Jump List and explicit
-opt-ins to the bundled legacy schemes retain their own appearance.
+switching. Don't edit those generated files. The Jump List uses your active
+scheme directly. To give it a different scheme, set `color_scheme` in
+`Packages/User/dired_jumplist.sublime-settings`. Help keeps its bundled scheme.
 
 #### Customizing UI Elements
 If you don't like `⠤` symbol and want to hide it (then you should use keyboard binding `backspace`

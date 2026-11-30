@@ -12,6 +12,21 @@ from FileBrowser import listing_color_schemes as schemes
 
 
 class ListingSchemeTest(DeferrableViewTestCase):
+    def test_jump_list_inherits_the_editor_scheme_and_keeps_an_override_on_reuse(self):
+        editor = self.window.new_file()
+        self.addCleanup(editor.close)
+        editor.run_command('dired_jump_list')
+        jump_list, = (v for v in self.window.views() if v.name() == 'FileBrowser: Jump List')
+        self.addCleanup(jump_list.close)
+
+        self.assertEqual(jump_list.syntax().scope, 'text.dired_jump_list')
+        self.assertEqual(jump_list.settings().get('color_scheme'),
+                         editor.settings().get('color_scheme'))
+
+        jump_list.settings().set('color_scheme', 'Breakers.sublime-color-scheme')
+        jump_list.run_command('dired_jump_list', {'reuse': True})
+        self.assertEqual(jump_list.settings().get('color_scheme'), 'Breakers.sublime-color-scheme')
+
     def test_sublime_merges_defaults_but_prefers_a_rule_in_the_base_tmtheme(self):
         with tempfile.TemporaryDirectory(dir=Path(sublime.packages_path()) / 'User') as tmp:
             directory = Path(tmp)
