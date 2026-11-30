@@ -725,8 +725,48 @@ class DiredBaseCommand:
 
     # --- Clipboard highlight helpers -----------------------------------------
 
-    def _build_regions_for_paths(self, paths):
-        """Return line regions covering filename spans for given absolute paths.
+    def refresh_clipboard_highlights(self, copied=None, cut=None):
+        """Apply visual highlights for items in the internal clipboard.
+
+        If lists are not provided, read them from settings. This is invoked:
+        - after copy/cut to show immediate feedback,
+        - after refresh/expand to restore highlights after a redraw.
+        """
+        if copied is None or cut is None:
+            # Merge from both global and view settings for robustness
+            g = sublime.load_settings('dired.sublime-settings')
+            v = self.view.settings()
+            if copied is None:
+                copied = (g.get('dired_to_copy') or []) or (v.get('dired_to_copy') or [])
+            if cut is None:
+                cut = (g.get('dired_to_move') or []) or (v.get('dired_to_move') or [])
+
+        self._draw_path_regions('copied', copied)
+        self._draw_path_regions('cut', cut)
+
+    def refresh_mark_highlights(self):
+        """Re-create marked item highlights from source-of-truth paths.
+
+        Reads absolute paths from `dired_marked_paths` on the view and draws
+        regions using the current index. Keeps visuals in sync after any redraw.
+        """
+        marks = self.view.settings().get('dired_marked_paths') or []
+        self._draw_path_regions('marked', marks)
+
+    def _draw_path_regions(self, state, paths):
+        entries = self._regions_for_paths(paths)
+        if state == 'copied':
+            self.view.add_regions(state, [r for _, r in entries], 'dired.copied', '', MARK_OPTIONS)
+        else:
+            for directory, key, kind in [(False, state, 'file'), (True, state + '_directories', 'directory')]:
+                regions = [r for path, r in entries if path.endswith(os.sep) == directory]
+                if regions:
+                    self.view.add_regions(key, regions, 'dired.{}.{}'.format(state, kind), '', MARK_OPTIONS)
+                else:
+                    self.view.erase_regions(key)
+
+    def _regions_for_paths(self, paths):
+        """Return (path, region) pairs, from the name through the stats.
 
         Uses `self.index` (row -> full path) for a direct lookup.
         """
@@ -749,42 +789,8 @@ class DiredBaseCommand:
             pt = self.view.text_point(row, 0)
             line = self.view.line(pt)
             name_point = self._get_name_point(line)
-            regions.append(Region(name_point, line.b))
+            regions.append((item, Region(name_point, line.b)))
         return regions
-
-    def refresh_clipboard_highlights(self, copied=None, cut=None):
-        """Apply visual highlights for items in the internal clipboard.
-
-        If lists are not provided, read them from settings. This is invoked:
-        - after copy/cut to show immediate feedback,
-        - after refresh/expand to restore highlights after a redraw.
-        """
-        if copied is None or cut is None:
-            # Merge from both global and view settings for robustness
-            g = sublime.load_settings('dired.sublime-settings')
-            v = self.view.settings()
-            if copied is None:
-                copied = (g.get('dired_to_copy') or []) or (v.get('dired_to_copy') or [])
-            if cut is None:
-                cut = (g.get('dired_to_move') or []) or (v.get('dired_to_move') or [])
-
-        copied_regions = self._build_regions_for_paths(copied)
-        cut_regions = self._build_regions_for_paths(cut)
-        self.view.add_regions('copied', copied_regions, 'dired.copied', '', MARK_OPTIONS)
-        self.view.add_regions('cut', cut_regions, 'dired.cut', '', MARK_OPTIONS)
-
-    def refresh_mark_highlights(self):
-        """Re-create marked item highlights from source-of-truth paths.
-
-        Reads absolute paths from `dired_marked_paths` on the view and draws
-        regions using the current index. Keeps visuals in sync after any redraw.
-        """
-        marks = self.view.settings().get('dired_marked_paths') or []
-        regions = self._build_regions_for_paths(marks)
-        if regions:
-            self.view.add_regions('marked', regions, 'dired.marked', '', MARK_OPTIONS)
-        else:
-            self.view.erase_regions('marked')
 
     def display_path(self, folder):
         return display_path(folder)
