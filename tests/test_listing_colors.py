@@ -18,7 +18,8 @@ class ListingRulesTest(unittest.TestCase):
     def test_mark_inverts_entry_ink_and_cut_retains_its_hue(self):
         rules = listing_rules(PALETTE, {}, {'file': '#6b8', 'directory': '#6bf'})
         for kind, name, dim in [('file', '#6b8', '#478d6e'), ('directory', '#6bf', '#478dc1')]:
-            marked, = (r for r in rules if sublime.score_selector('dired.marked.' + kind, r['scope']))
+            mark = 'dired.marked.' + kind
+            marked, = (r for r in rules if sublime.score_selector(mark, r['scope']))
             self.assertEqual((marked['foreground'], marked['background']), ('#002130', name))
             cut, = (r for r in rules if sublime.score_selector('dired.cut.' + kind, r['scope']))
             self.assertEqual(cut['foreground'], dim)

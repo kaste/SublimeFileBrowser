@@ -758,10 +758,11 @@ class DiredBaseCommand:
         if state == 'copied':
             self.view.add_regions(state, [r for _, r in entries], 'dired.copied', '', MARK_OPTIONS)
         else:
-            for directory, key, kind in [(False, state, 'file'), (True, state + '_directories', 'directory')]:
+            groups = [(False, state, 'file'), (True, state + '_directories', 'directory')]
+            for directory, key, kind in groups:
                 regions = [r for path, r in entries if path.endswith(os.sep) == directory]
                 if regions:
-                    self.view.add_regions(key, regions, 'dired.{}.{}'.format(state, kind), '', MARK_OPTIONS)
+                    self.view.add_regions(key, regions, f'dired.{state}.{kind}', '', MARK_OPTIONS)
                 else:
                     self.view.erase_regions(key)
 

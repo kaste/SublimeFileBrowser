@@ -1,0 +1,104 @@
+import json
+from pathlib import Path
+import plistlib
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import sublime
+from unittesting import DeferrableViewTestCase
+
+from FileBrowser import listing_color_schemes as schemes
+
+
+class ListingSchemeTest(DeferrableViewTestCase):
+    def test_sublime_merges_defaults_but_prefers_a_rule_in_the_base_tmtheme(self):
+        with tempfile.TemporaryDirectory(dir=Path(sublime.packages_path()) / 'User') as tmp:
+            directory = Path(tmp)
+            name = directory.name + '_FileBrowser'
+            source = 'Packages/User/{0}/{1}.tmTheme'.format(directory.name, name)
+            base = directory / (name + '.tmTheme')
+            base.write_bytes(plistlib.dumps({'name': name, 'settings': [
+                {'settings': {'foreground': '#aabbcc', 'background': '#001122',
+                              'line_diff_added': '#070'}},
+                {'scope': 'item.modified.dired', 'settings': {'foreground': '#f09609'}},
+                {'scope': 'text.dired string', 'settings': {'foreground': '#66bb88'}},
+            ]}))
+            yield lambda: source in sublime.find_resources(base.name)
+            self.view.settings().set('color_scheme', source)
+            self.view.assign_syntax('Packages/FileBrowser/dired.sublime-syntax')
+            filename = name + schemes.EXTENSION
+            content = schemes.render(self.view, source, {'modified': '#fff'})
+            schemes.synchronize(directory / 'generated', {filename: content})
+
+            def fg(scope):
+                return self.view.style_for_scope(scope)['foreground']
+
+            yield lambda: fg('item.untracked.dired') == '#007700'
+            self.assertEqual(fg('item.modified.dired'), '#f09609')  # scheme > setting
+            self.assertEqual(fg('text.dired dired.item.file string.name.file.dired'), '#66bb88')
+            self.assertEqual(fg('item.untracked.other'), '#aabbcc')  # no leakage
+            marked = self.view.style_for_scope('dired.marked.file')
+            self.assertEqual(marked['background'], '#66bb88')
+            self.assertEqual(self.view.settings().get('color_scheme'), source)
+            # A separate, hand-written JSON customization beats the generated
+            # extension too; it doesn't have to replace the base tmTheme.
+            (directory / filename).write_text(json.dumps({'rules': [
+                {'scope': 'item.untracked.dired', 'foreground': '#ffeecc'},
+            ]}))
+            yield lambda: fg('item.untracked.dired') == '#ffeecc'
+
+    def test_breakers_keeps_normal_text_but_styles_listing_tokens_and_regions(self):
+        source = 'Breakers.sublime-color-scheme'
+        with tempfile.TemporaryDirectory(dir=Path(sublime.packages_path()) / 'User') as tmp:
+            contents = schemes.render(self.view, source, {'file': '#427351', 'rename': '#a23b35'})
+            yellowish = self.view.style()['yellowish']
+            schemes.synchronize(Path(tmp), {'Breakers' + schemes.EXTENSION: contents})
+            self.view.assign_syntax('Packages/FileBrowser/dired.sublime-syntax')
+            text = 'Root\n——[RENAME MODE]——\n≡ sample.txt\u200b 42'
+            self.view.run_command('append', {'characters': text})
+            style = self.view.style_for_scope
+            yield lambda: style('item.modified.dired')['foreground'] == yellowish
+            expected_colors = [('sample', '#427351'), ('.txt', '#427351'), ('RENAME', '#a23b35')]
+            for text, expected in expected_colors:
+                scope = self.view.scope_name(self.view.find(text, 0, sublime.LITERAL).a)
+                self.assertEqual(style(scope)['foreground'], expected, scope)
+            self.assertNotEqual(style('text.plain')['foreground'], '#427351')
+
+
+class SchemeFilesTest(unittest.TestCase):
+    def test_per_scheme_settings_win_over_shared_values(self):
+        overrides = {'*': {'file': '#aaa', 'modified': '#333'},
+                     'One Dark (SL)': {'modified': '#f80'}}
+        expected = {'file': '#aaa', 'modified': '#f80'}
+        self.assertEqual(schemes.overrides_for(overrides, 'One Dark (SL)'), expected)
+        self.assertEqual(schemes.overrides_for(overrides, 'Breakers'), overrides['*'])
+
+    def test_auto_syntax_overrides_and_explicit_legacy_opt_in(self):
+        prefs = dict(color_scheme='auto', dark_color_scheme='Dark.tmTheme',
+                     light_color_scheme='Light.tmTheme')
+        listing, rename = {}, {}
+        settings = dict(zip(schemes.SETTINGS, (prefs, listing, rename)))
+        with patch.object(schemes.sublime, 'load_settings', settings.get):
+            self.assertEqual(schemes.source_schemes(), ('Light.tmTheme', 'Dark.tmTheme'))
+            listing['light_color_scheme'] = 'Other.tmTheme'
+            rename['color_scheme'] = 'Rename.sublime-color-scheme'
+            self.assertEqual(schemes.source_schemes(),
+                             ('Other.tmTheme', 'Dark.tmTheme', rename['color_scheme']))
+            listing['color_scheme'] = 'Packages/FileBrowser/dired.hidden-tmTheme'
+            self.assertEqual(schemes.source_schemes(), (rename['color_scheme'],))
+
+    def test_only_generated_files_are_replaced_or_pruned(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            foreign = root / ('Custom' + schemes.EXTENSION)
+            foreign.write_text('{}')
+            generated = root / ('Example' + schemes.EXTENSION)
+            wanted = {generated.name: schemes.HEADER + '{}', foreign.name: schemes.HEADER + '{}'}
+            schemes.synchronize(root, wanted)
+            stamp = generated.stat().st_mtime_ns
+            schemes.synchronize(root, wanted)
+            self.assertEqual(generated.stat().st_mtime_ns, stamp)
+            self.assertEqual(foreign.read_text(), '{}')
+            schemes.synchronize(root, {})
+            self.assertEqual(list(root.iterdir()), [foreign])

@@ -16,8 +16,8 @@ class ListingRegionTest(DeferrableViewTestCase):
         cmd.view = self.view
         cmd.refresh_mark_highlights()
         cmd.refresh_clipboard_highlights(copied=paths[:1], cut=paths)
-        for key, value in [('marked', 'file.txt'), ('marked_directories', 'dir/'), ('copied', 'dir/'),
-                           ('cut', 'file.txt'), ('cut_directories', 'dir/')]:
+        for key, value in [('marked', 'file.txt'), ('marked_directories', 'dir/'),
+                           ('copied', 'dir/'), ('cut', 'file.txt'), ('cut_directories', 'dir/')]:
             self.assertEqual([self.view.substr(r) for r in self.view.get_regions(key)], [value])
         self.view.settings().set('dired_marked_paths', [])
         cmd.refresh_mark_highlights()

@@ -4,15 +4,16 @@ from __future__ import annotations
 import re
 
 
-def listing_rules(palette, gutter, overrides):
+def listing_rules(palette, gutter, overrides, punctuation_base='text punctuation'):
     """Build fallback rules. A real dired selector always beats a fallback."""
     overrides = {k: v for k, v in overrides.items() if isinstance(v, str) and
-                 re.fullmatch(r'#(?:[\da-fA-F]{3}|[\da-fA-F]{6})', v)}
+                 re.fullmatch(r'#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})', v)}
     paper, ink = palette['background'], palette['foreground']
     light = brightness(paper) > brightness(ink)
-    file = overrides.get('file', mix(palette['greenish'], ink, .6) if light else palette['greenish'])
-    folder = overrides.get('directory', mix(palette['bluish'], ink, .6) if light else palette['bluish'])
-    symbol = overrides.get('symbol', folder if light else mix(palette['bluish'], palette['purplish'], .45))
+    green, blue = palette['greenish'], palette['bluish']
+    file = overrides.get('file', mix(green, ink, .6) if light else green)
+    folder = overrides.get('directory', mix(blue, ink, .6) if light else blue)
+    symbol = overrides.get('symbol', folder if light else mix(blue, palette['purplish'], .45))
     copy = mix(symbol, ink if light else mix(folder, '#fff', .55), .4)
     # add_regions uses the foreground as a fill if its background is identical
     # to the view background. One RGB step gives us colored text without a tile.
@@ -23,7 +24,7 @@ def listing_rules(palette, gutter, overrides):
                 'foreground': overrides.get(role, fg), **({'background': bg} if bg else {})}
 
     rules = []
-    for kind, name, strength in [('file', file, .6), ('directory', folder, 2/3)]:
+    for kind, name, strength in [('file', file, .6), ('directory', folder, 2 / 3)]:
         for role, token, color in [(kind, 'dired', name),
                                    (kind + '_stats', 'stats.dired', mix(name, paper, strength))]:
             target = 'text.dired string.name.{}.{}'.format(kind, token)
@@ -32,15 +33,17 @@ def listing_rules(palette, gutter, overrides):
             scope = 'dired.{}.{}'.format(state, kind)
             rules.append(rule(state, fallback('dired', scope), fg, bg))
 
-    symbols = ('punctuation.definition.directory.symbol.dired', 'punctuation.definition.file.symbol.dired',
-               'punctuation.definition.directory.slash.dired')
-    rules.append(rule('symbol', ', '.join(fallback('text punctuation', 'text.dired ' + s) for s in symbols), symbol))
-    rules.append(rule('rename', fallback('text punctuation', 'text.dired punctuation.definition.rename_mode.dired'),
-                      palette['redish']))
+    def punctuation(token):
+        return fallback(punctuation_base, 'text.dired punctuation.definition.' + token + '.dired')
+
+    symbols = map(punctuation, ('directory.symbol', 'file.symbol', 'directory.slash'))
+    rules.append(rule('symbol', ', '.join(symbols), symbol))
+    rules.append(rule('rename', punctuation('rename_mode'), palette['redish']))
     rules.append(rule('copied', fallback('dired', 'dired.copied'), copy, surface))
     for role, key, hue in [('modified', 'line_diff_modified', 'yellowish'),
                            ('untracked', 'line_diff_added', 'greenish')]:
-        rules.append(rule(role, fallback('item', 'item.{}.dired'.format(role)), gutter.get(key) or palette[hue], surface))
+        selector = fallback('item', 'item.{}.dired'.format(role))
+        rules.append(rule(role, selector, gutter.get(key) or palette[hue], surface))
     return rules
 
 
@@ -65,4 +68,4 @@ def rgb(color):
     digits = color[1:]
     if len(digits) in (3, 4):
         digits = ''.join(c * 2 for c in digits)
-    return tuple(int(digits[i:i+2], 16) for i in (0, 2, 4))
+    return tuple(int(digits[i:i + 2], 16) for i in (0, 2, 4))
