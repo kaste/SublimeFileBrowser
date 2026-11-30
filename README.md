@@ -445,23 +445,45 @@ Disabling auto-refresh disables this fallback too.
 
 ## Tweaking Look and Feel
 
-#### Important (color) scopes
+#### Listing colors
 
-We use a few special scopes for highlighting.  Typically your color scheme
-will not have them defined, and then they appear just black and white.  These
-scopes are `item.modified.dired` and `item.untracked.dired` for the (git/hg) file
-statuses.  `item.colorblind.dired` is used in "colorblind"-mode.
+The listing and Rename mode use your active color scheme. Stats are a quieter
+version of the file or directory color. Marked items reverse their name color
+and background; cut items fade and copied items borrow the icon hue. A VCS
+marker colors the icon, not the name. Modified uses the scheme's
+`line_diff_modified` gutter color if set, otherwise its `--yellowish` variable
+or Sublime's inferred yellowish. Untracked uses the added/greenish counterpart.
 
-Marked (`[m]ark/[u]nmark`) files are highlighted using `dired.marked`.
-Files queued in the internal clipboard are highlighted as well:
-- Copied items use the `dired.copied` scope.
-- Cut items use the `dired.cut` scope.
+**If you already style FileBrowser scopes in your scheme, keep them.** For
+example, a rule for `item.modified.dired` wins over FileBrowser's settings
+and defaults. Your ordinary editor gutter needn't change. Other region scopes
+include `item.untracked.dired`, `dired.marked`, `dired.copied` and `dired.cut`.
+Marks and cut items can also be targeted separately with a `.file` or
+`.directory` suffix. Colorblind mode still uses `item.colorblind.dired`.
 
-You can customize these colors in your active color scheme by adding rules
-for the scopes above (e.g., set a soft rosa background for `dired.copied`,
-and a slightly dimmer foreground for `dired.cut`).
+**To customize without editing a scheme**, use
+`Packages/User/dired.sublime-settings`. For example, make modified entries
+orange in just one scheme and leave Breakers following its gutter:
 
-Customize your color scheme as usual for Sublime Text.
+```json
+{
+    "dired_color_overrides": {
+        "One Dark (SL)": { "modified": "#F09609" }
+    }
+}
+```
+
+Use the scheme filename without its extension, or `"*"` for all schemes.
+A named setting wins over `"*"`. Both set foreground colors; for backgrounds
+or font styles, use a color scheme rule instead. Available keys are `file`,
+`directory`, `file_stats`, `directory_stats`, `symbol`, `rename`, `marked`,
+`copied`, `cut`, `modified` and `untracked`; values are hex colors like `#f80`
+or `#F09609`.
+
+FileBrowser generates `Packages/User/FileBrowser/<scheme>.sublime-color-scheme`
+for Sublime to load, including both schemes when using automatic light/dark
+switching. Don't edit those generated files. Help, the Jump List and explicit
+opt-ins to the bundled legacy schemes retain their own appearance.
 
 #### Customizing UI Elements
 If you don't like `⠤` symbol and want to hide it (then you should use keyboard binding `backspace`
