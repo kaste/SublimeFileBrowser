@@ -106,7 +106,7 @@
   // Listing colors follow your scheme. Use "*" to customize all schemes, or
   // the filename without its extension for just one. A matching dired scope
   // in the scheme itself takes precedence. See "Listing colors" in the README.
-  // Example: "dired_color_overrides": {"One Dark (SL)": {"modified": "#F09609"}}
+  // Use hex colors or borrow a foreground, e.g. {"*": {"modified": "scope(markup.changed)"}}.
   "dired_color_overrides": {},
   // To opt into the old standalone listing scheme instead:
   // "color_scheme": "Packages/FileBrowser/dired.hidden-tmTheme",

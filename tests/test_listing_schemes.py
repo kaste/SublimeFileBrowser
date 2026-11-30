@@ -48,6 +48,17 @@ class ListingSchemeTest(DeferrableViewTestCase):
             ]}))
             yield lambda: fg('item.untracked.dired') == '#ffeecc'
 
+    def test_scope_override_samples_each_scheme_before_deriving_mark_colors(self):
+        for name in ('Celeste', 'Mariana'):
+            source = name + schemes.EXTENSION
+            content = schemes.render(self.view, source, {'file': 'scope(markup.changed)'})
+            rules = json.loads(content[len(schemes.HEADER):])['rules']
+            expected = self.view.style_for_scope('markup.changed')['foreground']
+            file, = (r for r in rules if r['name'] == 'FileBrowser: file')
+            self.assertEqual(file['foreground'], expected)
+            marked, = (r for r in rules if sublime.score_selector('dired.marked.file', r['scope']))
+            self.assertEqual(marked['background'], expected)
+
     def test_breakers_keeps_normal_text_but_styles_listing_tokens_and_regions(self):
         source = 'Breakers.sublime-color-scheme'
         with tempfile.TemporaryDirectory(dir=Path(sublime.packages_path()) / 'User') as tmp:

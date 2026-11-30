@@ -477,8 +477,9 @@ Use the scheme filename without its extension, or `"*"` for all schemes.
 A named setting wins over `"*"`. Both set foreground colors; for backgrounds
 or font styles, use a color scheme rule instead. Available keys are `file`,
 `directory`, `file_stats`, `directory_stats`, `symbol`, `rename`, `marked`,
-`copied`, `cut`, `modified` and `untracked`; values are hex colors like `#f80`
-or `#F09609`.
+`copied`, `cut`, `modified` and `untracked`. Use a hex color such as `#f80`, or
+borrow a foreground from the active scheme: `"modified": "scope(markup.changed)"`.
+Sublime resolves the scope normally, using the default foreground if no rule matches.
 
 FileBrowser generates `Packages/User/FileBrowser/<scheme>.sublime-color-scheme`
 for Sublime to load, including both schemes when using automatic light/dark

@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import tempfile
 from xml.parsers.expat import ExpatError
 
@@ -113,8 +114,21 @@ def render(probe, source, overrides):
     style = probe.style_for_scope
     if style('text.plain punctuation.definition') != style('text.plain punctuation'):
         punctuation += '.definition'
-    rules = listing_rules(probe.style(), gutter_colors(source), {**overrides, **inks}, punctuation)
+
+    colors = {
+        key: resolve_color(probe, value)
+        for key, value in overrides.items()
+    }
+    rules = listing_rules(probe.style(), gutter_colors(source), {**colors, **inks}, punctuation)
     return HEADER + json.dumps({'rules': rules}, indent=2) + '\n'
+
+
+def resolve_color(probe, value):
+    if isinstance(value, str):
+        match = re.fullmatch(r'scope\(\s*([\w.-]+(?:\s+[\w.-]+)*)\s*\)', value.strip())
+        if match:
+            return probe.style_for_scope(match[1])['foreground']
+    return value
 
 
 def source_schemes():
