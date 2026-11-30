@@ -1321,11 +1321,12 @@ class dired_mark_extension(TextCommand, DiredBaseCommand):
         filergn = self.fileregion()
         if filergn.empty():
             return
-        current_item = self.view.substr(self.view.line(self.view.sel()[0].a))
+        self.load_index()
+        current_item = self.get_fullpath_for(self.view.line(self.view.sel()[0].a))
         if current_item.endswith(os.sep) or current_item == PARENT_SYM:
             ext = ''
         else:
-            ext = current_item.split('.')[-1]
+            ext = basename(current_item).split('.')[-1]
         window = self.view.window()
         assert window
         pv = window.show_input_panel('Extension:', ext, self.on_done, None, None)
