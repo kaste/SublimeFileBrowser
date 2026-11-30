@@ -454,8 +454,8 @@ marker colors the icon, not the name. Modified uses the scheme's
 `line_diff_modified` gutter color if set, otherwise its `--yellowish` variable
 or Sublime's inferred yellowish. Untracked uses the added/greenish counterpart.
 
-**If you already style FileBrowser scopes in your scheme, keep them.** For
-example, a rule for `item.modified.dired` wins over FileBrowser's settings
+**If you already style FileBrowser scopes in your scheme, you can keep them.**
+For example, a rule for `item.modified.dired` wins over FileBrowser's settings
 and defaults. Your ordinary editor gutter needn't change. Other region scopes
 include `item.untracked.dired`, `dired.marked`, `dired.copied` and `dired.cut`.
 Marks and cut items can also be targeted separately with a `.file` or
