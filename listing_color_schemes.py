@@ -208,20 +208,23 @@ def synchronize(directory, contents):
     """Only replace or prune our own output. No rewrite/reload when unchanged."""
     if not directory.exists() and not contents:
         return
+
     directory.mkdir(parents=True, exist_ok=True)
-    pending = dict(contents)
     for path in directory.glob('*' + EXTENSION):
-        if not path.is_file():
+        if path.name in contents or not path.is_file():
             continue
-        previous = path.read_bytes()
-        if not previous.startswith(HEADER.encode()):
-            pending.pop(path.name, None)
-        elif path.name not in contents:
+        if path.read_bytes().startswith(HEADER.encode()):
             path.unlink()
-        elif previous == contents[path.name].encode():
-            del pending[path.name]
-    for filename, content in pending.items():
-        write_atomic(directory / filename, content)
+
+    for filename, content in contents.items():
+        path = directory / filename
+        if path.exists():
+            if not path.is_file():
+                continue
+            previous = path.read_bytes()
+            if not previous.startswith(HEADER.encode()) or previous == content.encode():
+                continue
+        write_atomic(path, content)
 
 
 def write_atomic(path, content):

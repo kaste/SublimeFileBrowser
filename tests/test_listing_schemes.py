@@ -114,6 +114,20 @@ class SchemeFilesTest(unittest.TestCase):
             listing['color_scheme'] = 'Packages/FileBrowser/dired.hidden-tmTheme'
             self.assertEqual(schemes.source_schemes(), (rename['color_scheme'],))
 
+    def test_handwritten_case_alias_is_not_replaced(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            foreign = root / ('mariana' + schemes.EXTENSION)
+            foreign.write_text('custom')
+            destination = root / ('Mariana' + schemes.EXTENSION)
+            aliases_foreign = destination.exists()
+            content = schemes.HEADER + '{}'
+
+            schemes.synchronize(root, {destination.name: content})
+
+            self.assertEqual(foreign.read_text(), 'custom')
+            self.assertEqual(destination.read_text(), 'custom' if aliases_foreign else content)
+
     def test_only_generated_files_are_replaced_or_pruned(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
