@@ -449,8 +449,9 @@ Disabling auto-refresh disables this fallback too.
 
 The listing and Rename mode use your active color scheme. Stats are a quieter
 version of the file or directory color. Marked items reverse their name color
-and background; cut items fade and copied items borrow the icon hue. A VCS
-marker colors the icon, not the name. Modified uses the scheme's
+and background; cut items fade. Copied items borrow FileBrowser’s icon hue,
+which may differ from a hand-styled icon. A VCS marker colors the icon,
+not the name. Modified uses the scheme's
 `line_diff_modified` gutter color if set, otherwise its `--yellowish` variable
 or Sublime's inferred yellowish. Untracked uses the added/greenish counterpart.
 
