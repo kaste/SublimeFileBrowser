@@ -1,7 +1,9 @@
 import json
+import os
 from pathlib import Path
 import plistlib
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -9,6 +11,7 @@ import sublime
 from unittesting import DeferrableViewTestCase
 
 from FileBrowser import listing_color_schemes as schemes
+from FileBrowser.show import create_dired_view
 
 
 class ListingSchemeTest(DeferrableViewTestCase):
@@ -26,6 +29,46 @@ class ListingSchemeTest(DeferrableViewTestCase):
         jump_list.settings().set('color_scheme', 'Breakers.sublime-color-scheme')
         jump_list.run_command('dired_jump_list', {'reuse': True})
         self.assertEqual(jump_list.settings().get('color_scheme'), 'Breakers.sublime-color-scheme')
+
+    def test_open_listings_drive_generation_and_follow_project_changes(self):
+        light = 'Celeste' + schemes.EXTENSION
+        dark = 'Mariana' + schemes.EXTENSION
+        other = 'Breakers' + schemes.EXTENSION
+
+        existing = {w.id() for w in sublime.windows()}
+        sublime.run_command('new_window')
+        window, = (w for w in sublime.windows() if w.id() not in existing)
+        self.addCleanup(window.run_command, 'close_window')
+        self.assertIsNone(window.project_file_name())
+        window.set_project_data({'settings': {
+            'color_scheme': 'auto',
+            'light_color_scheme': light,
+            'dark_color_scheme': dark,
+        }})
+
+        listing_views = schemes.listing_views
+
+        def test_listings():
+            return (v for v in listing_views() if v.window() == window)
+
+        with patch.object(schemes, 'listing_views', test_listings), \
+                patch.object(schemes, '_previous', None), \
+                patch.object(schemes, 'synchronize') as sync:
+            def generated():
+                return set(sync.call_args[0][1]) if sync.called else set()
+
+            view = create_dired_view(window)
+            self.addCleanup(lambda: view.close() if view.is_valid() else None)
+            view.settings().set('dired_path', sublime.packages_path() + os.sep)
+            yield lambda: {light, dark} <= generated()
+            self.assertEqual(view.settings().get('color_scheme'), 'auto')
+
+            window.set_project_data({'settings': {'color_scheme': other}})
+            yield lambda: other in generated()
+            self.assertNotIn(light, generated())
+
+            view.close()
+            yield lambda: other not in generated()
 
     def test_sublime_merges_defaults_but_prefers_a_rule_in_the_base_tmtheme(self):
         with tempfile.TemporaryDirectory(dir=Path(sublime.packages_path()) / 'User') as tmp:
@@ -100,19 +143,26 @@ class SchemeFilesTest(unittest.TestCase):
         self.assertEqual(schemes.overrides_for(overrides, 'One Dark (SL)'), expected)
         self.assertEqual(schemes.overrides_for(overrides, 'Breakers'), overrides['*'])
 
-    def test_auto_syntax_overrides_and_explicit_legacy_opt_in(self):
-        prefs = dict(color_scheme='auto', dark_color_scheme='Dark.tmTheme',
-                     light_color_scheme='Light.tmTheme')
-        listing, rename = {}, {}
-        settings = dict(zip(schemes.SETTINGS, (prefs, listing, rename)))
-        with patch.object(schemes.sublime, 'load_settings', settings.get):
-            self.assertEqual(schemes.source_schemes(), ('Light.tmTheme', 'Dark.tmTheme'))
-            listing['light_color_scheme'] = 'Other.tmTheme'
-            rename['color_scheme'] = 'Rename.sublime-color-scheme'
-            self.assertEqual(schemes.source_schemes(),
-                             ('Other.tmTheme', 'Dark.tmTheme', rename['color_scheme']))
-            listing['color_scheme'] = 'Packages/FileBrowser/dired.hidden-tmTheme'
-            self.assertEqual(schemes.source_schemes(), (rename['color_scheme'],))
+    def test_discovery_includes_listings_in_other_windows_but_not_editors_or_hidden_schemes(self):
+        def view(**settings):
+            return SimpleNamespace(settings=lambda: settings)
+
+        def window(*views):
+            return SimpleNamespace(views=lambda: views)
+
+        syntax = 'Packages/FileBrowser/dired.sublime-syntax'
+        first = window(
+            view(syntax=syntax, color_scheme='One.tmTheme'),
+            view(color_scheme='Editor.tmTheme'),
+            view(dired_path='/a/', color_scheme='Prompt.tmTheme'),
+        )
+        second = window(
+            view(dired_path='/b/', syntax=syntax, color_scheme='auto',
+                 light_color_scheme='Two.tmTheme', dark_color_scheme='One.tmTheme'),
+            view(dired_path='/c/', syntax=syntax, color_scheme='Packages/FileBrowser/dired.hidden-tmTheme'),
+        )
+        with patch.object(schemes.sublime, 'windows', return_value=[first, second]):
+            self.assertEqual(schemes.source_schemes(), ('One.tmTheme', 'Two.tmTheme'))
 
     def test_handwritten_case_alias_is_not_replaced(self):
         with tempfile.TemporaryDirectory() as tmp:

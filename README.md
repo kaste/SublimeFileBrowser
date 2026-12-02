@@ -483,9 +483,9 @@ borrow a foreground from the active scheme: `"modified": "scope(markup.changed)"
 Sublime resolves the scope normally, using the default foreground if no rule matches.
 
 FileBrowser generates `Packages/User/FileBrowser/<scheme>.sublime-color-scheme`
-for Sublime to load, including both schemes when using automatic light/dark
-switching. A handwritten file at the destination is left alone. Don't edit
-generated files. The Jump List uses your active
+for the schemes used by open dired views, including both schemes when using
+automatic light/dark switching. A handwritten file at the destination is left
+alone. Don't edit generated files. The Jump List uses your active
 scheme directly. To give it a different scheme, set `color_scheme` in
 `Packages/User/dired_jumplist.sublime-settings`. Help keeps its bundled scheme.
 
