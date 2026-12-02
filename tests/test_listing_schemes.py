@@ -1,5 +1,4 @@
 import json
-import os
 from pathlib import Path
 import plistlib
 import tempfile
@@ -46,29 +45,29 @@ class ListingSchemeTest(DeferrableViewTestCase):
             'dark_color_scheme': dark,
         }})
 
-        listing_views = schemes.listing_views
-
-        def test_listings():
-            return (v for v in listing_views() if v.window() == window)
-
-        with patch.object(schemes, 'listing_views', test_listings), \
-                patch.object(schemes, '_previous', None), \
-                patch.object(schemes, 'synchronize') as sync:
-            def generated():
-                return set(sync.call_args[0][1]) if sync.called else set()
-
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(schemes, 'output_directory', return_value=Path(tmp)), \
+                patch.object(schemes, '_used', {}), patch.object(schemes, '_ready', set()), \
+                patch.object(schemes, '_defaults', (light,)):
+            root = Path(tmp)
             view = create_dired_view(window)
             self.addCleanup(lambda: view.close() if view.is_valid() else None)
-            view.settings().set('dired_path', sublime.packages_path() + os.sep)
-            yield lambda: {light, dark} <= generated()
+            yield lambda: (root / light).exists() and (root / dark).exists()
             self.assertEqual(view.settings().get('color_scheme'), 'auto')
 
+            stamp = (root / light).stat().st_mtime_ns
             window.set_project_data({'settings': {'color_scheme': other}})
-            yield lambda: other in generated()
-            self.assertNotIn(light, generated())
+            yield lambda: (root / other).exists()
+            self.assertEqual(schemes._used[view.id()], {light, dark, other})
+
+            window.set_project_data({'settings': {'color_scheme': light}})
+            yield lambda: view.settings().get('color_scheme') == light
+            self.assertEqual((root / light).stat().st_mtime_ns, stamp)
+            self.assertTrue((root / other).exists())
 
             view.close()
-            yield lambda: other not in generated()
+            yield lambda: not (root / other).exists()
+            self.assertEqual(set(root.iterdir()), {root / light})
 
     def test_sublime_merges_defaults_but_prefers_a_rule_in_the_base_tmtheme(self):
         with tempfile.TemporaryDirectory(dir=Path(sublime.packages_path()) / 'User') as tmp:
@@ -143,26 +142,53 @@ class SchemeFilesTest(unittest.TestCase):
         self.assertEqual(schemes.overrides_for(overrides, 'One Dark (SL)'), expected)
         self.assertEqual(schemes.overrides_for(overrides, 'Breakers'), overrides['*'])
 
-    def test_discovery_includes_listings_in_other_windows_but_not_editors_or_hidden_schemes(self):
-        def view(**settings):
-            return SimpleNamespace(settings=lambda: settings)
-
-        def window(*views):
-            return SimpleNamespace(views=lambda: views)
-
+    def test_shared_previews_generate_once_and_survive_until_last_user_closes(self):
         syntax = 'Packages/FileBrowser/dired.sublime-syntax'
-        first = window(
-            view(syntax=syntax, color_scheme='One.tmTheme'),
-            view(color_scheme='Editor.tmTheme'),
-            view(dired_path='/a/', color_scheme='Prompt.tmTheme'),
-        )
-        second = window(
-            view(dired_path='/b/', syntax=syntax, color_scheme='auto',
-                 light_color_scheme='Two.tmTheme', dark_color_scheme='One.tmTheme'),
-            view(dired_path='/c/', syntax=syntax, color_scheme='Packages/FileBrowser/dired.hidden-tmTheme'),
-        )
-        with patch.object(schemes.sublime, 'windows', return_value=[first, second]):
-            self.assertEqual(schemes.source_schemes(), ('One.tmTheme', 'Two.tmTheme'))
+        settings = {'syntax': syntax, 'color_scheme': 'Mariana' + schemes.EXTENSION}
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+
+        with patch.object(schemes, '_used', {}), patch.object(schemes, '_ready', set()), \
+                patch.object(schemes, '_defaults', ()), \
+                patch.object(schemes, 'output_directory', return_value=root), \
+                patch.object(schemes, 'render', return_value=schemes.HEADER + '{}') as render:
+            watchers = [
+                SimpleNamespace(sources=None, view=SimpleNamespace(
+                    id=lambda i=i: i, settings=lambda: settings))
+                for i in range(4)
+            ]
+            for name in ('Mariana', 'Breakers', 'Mariana'):
+                settings['color_scheme'] = name + schemes.EXTENSION
+                for watcher in watchers:
+                    schemes.ListingSchemeWatcher.on_settings_changed(watcher)
+
+            self.assertEqual(render.call_count, 2)
+            self.assertEqual(len(schemes._used), 4)
+            for history in schemes._used.values():
+                expected = {name + schemes.EXTENSION for name in ('Mariana', 'Breakers')}
+                self.assertEqual(history, expected)
+            schemes._used.pop(0)
+            schemes.prune_unused()
+            self.assertEqual(len(list(root.iterdir())), 2)
+
+    def test_generated_extension_does_not_keep_an_uninstalled_scheme_alive(self):
+        name = 'Sone (alt)' + schemes.EXTENSION
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / name).write_text(schemes.HEADER + '{}')
+
+            def resources(pattern):
+                return ['Packages/User/FileBrowser/' + name] if pattern == name else []
+
+            with patch.object(schemes.sublime, 'find_resources', side_effect=resources), \
+                    patch.object(schemes, 'output_directory', return_value=root), \
+                    patch.object(schemes, '_defaults', (name,)), \
+                    patch.object(schemes, '_used', {1: {name}}), \
+                    patch.object(schemes, '_ready', {schemes.scheme_name(name)}):
+                schemes.prune_unused()
+                self.assertFalse((root / name).exists())
+                self.assertFalse(schemes._ready)
 
     def test_handwritten_case_alias_is_not_replaced(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -190,5 +216,5 @@ class SchemeFilesTest(unittest.TestCase):
             schemes.synchronize(root, wanted)
             self.assertEqual(generated.stat().st_mtime_ns, stamp)
             self.assertEqual(foreign.read_text(), '{}')
-            schemes.synchronize(root, {})
+            schemes.prune_generated(root, set())
             self.assertEqual(list(root.iterdir()), [foreign])
