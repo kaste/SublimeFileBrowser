@@ -2,8 +2,6 @@
 ---
 name: dired
 hidden: true
-file_extensions:
-  - dired
 scope: text.dired
 contexts:
   main:
