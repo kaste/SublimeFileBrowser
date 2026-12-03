@@ -86,6 +86,37 @@ class RenameCollisionTest(DeferrableViewTestCase):
             self.assertIn(str(renamed / 'a'), self.index())
             self.assertFalse(parent.exists())
 
+    def test_swap_through_directory_link_retargets_open_buffer(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root, 'folder')
+            folder.mkdir()
+            alias = Path(root, 'alias')
+            try:
+                alias.symlink_to(folder, target_is_directory=True)
+            except OSError as error:
+                self.skipTest(f'Symlinks unavailable: {error}')
+            a, b = alias / 'a', alias / 'b'
+            a.write_text('contents of a')
+            b.write_text('contents of b')
+            self.view = self.window.new_file()
+            self.view.set_scratch(True)
+            self.addCleanup(self.view.close)
+            editor = self.window.open_file(str(a))
+            try:
+                yield lambda: not editor.is_loading()
+                self.assertEqual(editor.file_name(), str(a))
+                self.enter(alias, a)
+                self.rename(a, 'b')
+                self.rename(b, 'a')
+                self.commit()
+                self.assertEqual(editor.file_name(), str(b))
+                self.assertEqual(editor.substr(sublime.Region(0, editor.size())),
+                                 b.read_text())
+                self.assertEqual(self.contents(folder), {'a': 'contents of b',
+                                                         'b': 'contents of a'})
+            finally:
+                editor.close()
+
     def test_swaps_a_directory_and_file(self):
         with tempfile.TemporaryDirectory() as root:
             folder = Path(root, 'folder')

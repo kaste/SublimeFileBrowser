@@ -255,7 +255,7 @@ class dired_rename_commit(TextCommand, DiredBaseCommand):
             return sublime.error_message(f'FileBrowser Rename: {error}')
 
         to_expand = [join(root, directory) + os.sep for directory in expanded.values()]
-        for count, (source, target) in enumerate(moves):
+        for count, (source, target, editor_parent) in enumerate(moves):
             try:
                 rename_no_replace(source, target)
             except OSError as error:
@@ -268,7 +268,8 @@ class dired_rename_commit(TextCommand, DiredBaseCommand):
                 to_expand = []
                 break
             print(f'FileBrowser rename: {source} → {target}')
-            retarget(source, target, self.view.window())
+            retarget(join(editor_parent, basename(source)),
+                     join(editor_parent, basename(target)), self.view.window())
 
         if not moves:
             sublime.status_message('Exit rename mode, no changes')

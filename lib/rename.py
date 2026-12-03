@@ -8,12 +8,19 @@ import sys
 import unicodedata
 from collections import defaultdict
 from os.path import basename, dirname, join
-from typing import Iterator
+from typing import Iterator, NamedTuple
 from uuid import uuid4
 
 
-def plan_renames(root: str, before: list[str], after: list[str]) -> list[tuple[str, str]]:
+class RenameMove(NamedTuple):
+    source: str
+    target: str
+    editor_parent: str
+
+
+def plan_renames(root: str, before: list[str], after: list[str]) -> list[RenameMove]:
     groups: dict[str, dict[str, str]] = defaultdict(dict)
+    editor_parents = {}
     destinations = set()
     for old, new in zip(before, after):
         new = new.rstrip(os.sep)
@@ -35,6 +42,7 @@ def plan_renames(root: str, before: list[str], after: list[str]) -> list[tuple[s
         if os.name == 'nt' and _reserved_windows_name(target):
             raise ValueError(f'Not a regular Windows entry name: {target}')
         groups[parent][source] = target
+        editor_parents[parent, source] = dirname(old)
 
     moves = []
     # Finish each sibling group, including its stages, before moving its parent.
@@ -45,7 +53,12 @@ def plan_renames(root: str, before: list[str], after: list[str]) -> list[tuple[s
         if identity in parents:
             raise ValueError(f'Two paths refer to the same edited directory: {parent}')
         parents.add(identity)
-        moves.extend(_plan_siblings(parent, groups[parent]))
+        for source, target in _plan_siblings(parent, groups[parent]):
+            # Keep the listing's spelling (possibly through a symlink) across
+            # staging, so we retarget the editor buffer opened under that name.
+            editor_parent = editor_parents[parent, basename(source)]
+            editor_parents[parent, basename(target)] = editor_parent
+            moves.append(RenameMove(source, target, editor_parent))
     return moves
 
 
