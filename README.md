@@ -457,7 +457,10 @@ or Sublime's inferred yellowish. Untracked uses the added/greenish counterpart.
 
 **If you already style FileBrowser scopes in your scheme, you can keep them.**
 For example, a rule for `item.modified.dired` wins over FileBrowser's settings
-and defaults. Your ordinary editor gutter needn't change. Other region scopes
+and defaults. When a scheme rule matches a region, FileBrowser omits the
+whole fallback for that region. A foreground-only rule therefore keeps
+Sublime's native region fill instead of inheriting a FileBrowser background.
+Your ordinary editor gutter needn't change. Other region scopes
 include `item.untracked.dired`, `dired.marked`, `dired.copied` and `dired.cut`.
 Marks and cut items can also be targeted separately with a `.file` or
 `.directory` suffix. Colorblind mode still uses `item.colorblind.dired`.

@@ -8,7 +8,7 @@ SCHEME_SAMPLE = re.compile(r'(?<![\w.-])(?:scope\(([^()]*)\)|background\(\))')
 
 
 def listing_rules(palette, gutter, layers, punctuation_base='text punctuation', *,
-                  name_inks=None, scope_foreground=None):
+                  name_inks=None, scope_foreground=None, scheme_styles_region=None):
     paper, ink = palette['background'], palette['foreground']
     light = brightness(paper) > brightness(ink)
     green, blue = palette['greenish'], palette['bluish']
@@ -24,6 +24,12 @@ def listing_rules(palette, gutter, layers, punctuation_base='text punctuation', 
         rules.append({'name': 'FileBrowser: ' + role, 'scope': selector, **style})
         return style['foreground']
 
+    def region(role, scope, foreground, background):
+        # Sublime merges properties, so a less specific background would still
+        # affect a scheme's foreground-only add_regions style.
+        if not scheme_styles_region or not scheme_styles_region(scope):
+            rule(role, fallback(scope.split('.')[0], scope), foreground, background)
+
     def punctuation(token):
         return fallback(punctuation_base, 'text.dired punctuation.definition.' + token + '.dired')
 
@@ -37,8 +43,8 @@ def listing_rules(palette, gutter, layers, punctuation_base='text punctuation', 
         entry = names[kind] = (name_inks or {}).get(kind, fg)
         stats = fallback('text string', target + '.stats.dired')
         rule(kind + '_stats', stats, mix(entry, paper, strength))
-        rule('marked', fallback('dired', 'dired.marked.' + kind), paper, entry)
-        rule('cut', fallback('dired', 'dired.cut.' + kind), mix(entry, paper, 70), surface)
+        region('marked', 'dired.marked.' + kind, paper, entry)
+        region('cut', 'dired.cut.' + kind, mix(entry, paper, 70), surface)
 
     folder = names['directory']
     symbols = map(punctuation, ('directory.symbol', 'file.symbol', 'directory.slash'))
@@ -47,14 +53,13 @@ def listing_rules(palette, gutter, layers, punctuation_base='text punctuation', 
     rule('rename', punctuation('rename_mode'), palette['redish'])
 
     copied = mix(symbol, ink if light else mix(folder, '#fff', 55), 40)
-    rule('copied', fallback('dired', 'dired.copied'), copied, surface)
+    region('copied', 'dired.copied', copied, surface)
 
     for role, key, hue in [
         ('modified', 'line_diff_modified', 'yellowish'),
         ('untracked', 'line_diff_added', 'greenish'),
     ]:
-        selector = fallback('item', 'item.{}.dired'.format(role))
-        rule(role, selector, gutter.get(key) or palette[hue], surface)
+        region(role, 'item.{}.dired'.format(role), gutter.get(key) or palette[hue], surface)
     return rules
 
 

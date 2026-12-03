@@ -80,10 +80,15 @@ class ListingSchemeTest(DeferrableViewTestCase):
                               'line_diff_added': '#070'}},
                 {'scope': 'item.modified.dired', 'settings': {'foreground': '#f09609'}},
                 {'scope': 'text.dired string', 'settings': {'foreground': '#66bb88'}},
+                {'scope': 'dired.marked.file', 'settings': {'foreground': '#6b8'}},
             ]}))
             yield lambda: source in sublime.find_resources(base.name)
             self.view.settings().set('color_scheme', source)
             self.view.assign_syntax('Packages/FileBrowser/dired.sublime-syntax')
+            native_mark = self.view.style_for_scope('dired.marked.file')
+            self.assertEqual(native_mark['foreground'], '#66bb88')
+            self.assertNotIn('background', native_mark)
+
             filename = name + schemes.EXTENSION
             content = self.render(source, {'modified': '#fff'})
             schemes.synchronize(directory / 'generated', {filename: content})
@@ -95,8 +100,9 @@ class ListingSchemeTest(DeferrableViewTestCase):
             self.assertEqual(fg('item.modified.dired'), '#f09609')  # scheme > setting
             self.assertEqual(fg('text.dired dired.item.file string.name.file.dired'), '#66bb88')
             self.assertEqual(fg('item.untracked.other'), '#aabbcc')  # no leakage
-            marked = self.view.style_for_scope('dired.marked.file')
-            self.assertEqual(marked['background'], '#66bb88')
+            self.assertEqual(self.view.style_for_scope('dired.marked.file'), native_mark)
+            directory_mark = self.view.style_for_scope('dired.marked.directory')
+            self.assertEqual(directory_mark['background'], '#66bb88')
             self.assertEqual(self.view.settings().get('color_scheme'), source)
             # A separate, hand-written JSON customization beats the generated
             # extension too; it doesn't have to replace the base tmTheme.
@@ -104,6 +110,11 @@ class ListingSchemeTest(DeferrableViewTestCase):
                 {'scope': 'item.untracked.dired', 'foreground': '#ffeecc'},
             ]}))
             yield lambda: fg('item.untracked.dired') == '#ffeecc'
+            content = self.render(source, {'modified': '#fff'})
+            schemes.synchronize(directory / 'generated', {filename: content})
+            yield lambda: 'background' not in self.view.style_for_scope('item.untracked.dired')
+            self.assertEqual(fg('item.untracked.dired'), '#ffeecc')
+            self.assertEqual(self.view.style_for_scope('dired.marked.directory'), directory_mark)
 
     def test_scope_override_samples_each_scheme_before_deriving_mark_colors(self):
         for name in ('Celeste', 'Mariana'):

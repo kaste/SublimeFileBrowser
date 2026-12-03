@@ -173,8 +173,14 @@ def render(probe, source, layers):
     if style('text.plain punctuation.definition') != style('text.plain punctuation'):
         punctuation += '.definition'
 
-    rules = listing_rules(probe.style(), gutter_colors(source), layers, punctuation,
-                          name_inks=inks, scope_foreground=lambda scope: style(scope)['foreground'])
+    gutter, selectors = scheme_inputs(source)
+
+    def scheme_styles_region(scope):
+        return any(sublime.score_selector(scope, selector) for selector in selectors)
+
+    rules = listing_rules(probe.style(), gutter, layers, punctuation, name_inks=inks,
+                          scope_foreground=lambda scope: style(scope)['foreground'],
+                          scheme_styles_region=scheme_styles_region)
     return HEADER + json.dumps({'rules': rules}, indent=2) + '\n'
 
 
@@ -215,41 +221,41 @@ def style_layers(overrides, name):
     return [overrides[k] for k in ('*', name) if isinstance(overrides.get(k), dict)]
 
 
-def gutter_colors(source):
-    # view.style() exposes the resolved yellowish/greenish palette, but not
-    # line_diff_modified/added. Read only those globals, leaving any var(...)
-    # expressions intact for Sublime to resolve against the merged scheme.
+def scheme_inputs(source):
+    """Collect gutter colors and authored selectors, not our own fallbacks."""
     filename = os.path.basename(source)
     resources: list[str] = []
     if filename.lower().endswith('.tmtheme'):
         resources.extend([source] if source.startswith('Packages/')
                          else sublime.find_resources(filename))
     resources.extend(sublime.find_resources(scheme_name(source) + EXTENSION))
-    result: dict[str, str] = {}
+    gutter: dict[str, str] = {}
+    selectors = set()
     for resource in resources:
-        if resource.startswith('Packages/User/FileBrowser/'):
-            continue
         try:
             if resource.lower().endswith('.tmtheme'):
                 data = plistlib.loads(sublime.load_binary_resource(resource))
-                groups = [
-                    r.get('settings', {})
-                    for r in data['settings']
-                    if not r.get('scope')
-                ]
+                rules = data['settings']
+                groups = [r.get('settings', {}) for r in rules if not r.get('scope')]
             else:
-                groups = [sublime.decode_value(sublime.load_resource(resource)).get('globals', {})]
+                content = sublime.load_resource(resource)
+                if content.startswith(HEADER):
+                    continue
+                data = sublime.decode_value(content)
+                rules = data.get('rules', [])
+                groups = [data.get('globals', {})]
 
+            selectors.update(r['scope'] for r in rules if isinstance(r.get('scope'), str))
             for group in groups:
-                result.update(
+                gutter.update(
                     (k, group[k])
                     for k in ('line_diff_modified', 'line_diff_added')
                     if isinstance(group.get(k), str)
                 )
         except (OSError, ValueError, TypeError, AttributeError, KeyError,
                 plistlib.InvalidFileException, ExpatError) as e:
-            print('FileBrowser: could not read gutter colors from {}: {}'.format(resource, e))
-    return result
+            print('FileBrowser: could not read scheme inputs from {}: {}'.format(resource, e))
+    return gutter, selectors
 
 
 def synchronize(directory, contents):
