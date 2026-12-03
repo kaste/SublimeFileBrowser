@@ -13,8 +13,8 @@ from sublime_plugin import EventListener, WindowCommand, TextCommand
 from .common import (
     DiredBaseCommand, ListingItem, calc_width, display_path, emit_event, get_group, hijack_window,
     history_replace, set_proper_scheme, NT, PARENT_SYM, active_filter_query, filter_entries,
-    listings, sync_view_watches, filter_snapshots, path_error, is_windows_directory_link,
-    empty_note)
+    BROWSE_SYNTAX, listings, sync_view_watches, filter_snapshots,
+    path_error, is_windows_directory_link, display_path_separator, empty_note)
 from .sidebar_excludes import project_root_for_path, resolve_project_root
 from . import prompt
 from .show import show, create_dired_view, retarget_dired_view
@@ -248,6 +248,11 @@ class dired_refresh(TextCommand, DiredBaseCommand):
         reset_sels
             If True, previous selections & marks shan’t be restored
         """
+        if self.view.settings().get('dired_rename_mode'):
+            return  # Do not replace editable names during a background refresh.
+        if self.view.settings().get('syntax') != BROWSE_SYNTAX:
+            self.view.assign_syntax(BROWSE_SYNTAX)
+
         # after restart ST, callback seems to disappear, so reset callback on each refresh
         # for more reliability
         self.view.settings().clear_on_change('color_scheme')
@@ -361,7 +366,7 @@ class dired_refresh(TextCommand, DiredBaseCommand):
             filtered_entries,
             show_stats,
             tab_size,
-            dir_sep=_display_path_separator(s),
+            dir_sep=display_path_separator(s),
         )
         max_name_width = max((display_len for _, display_len, _, _ in rendered), default=0)
         max_size_width = max((len(size_part) for _, _, size_part, _ in rendered), default=0)
@@ -992,7 +997,7 @@ class dired_expand(TextCommand, DiredBaseCommand):
             entries,
             show_stats,
             tab_size,
-            dir_sep=_display_path_separator(settings),
+            dir_sep=display_path_separator(settings),
         )
         max_name_width = max((display_len for _, display_len, _, _ in rendered), default=0)
         max_size_width = max((len(size_part) for _, _, size_part, _ in rendered), default=0)
@@ -1649,15 +1654,6 @@ def format_stats(entry: ListingItem, show_stats: bool, date_format='%d.%m.%Y %H:
     else:
         timestamp = entry.mtime or ''
     return size_part, timestamp
-
-
-def _display_path_separator(settings) -> str:
-    value = (settings.get('dired_display_path_separator') or 'native').lower()
-    if value in ('posix', 'unix', '/'):
-        return '/'
-    if value in ('windows', 'nt', '\\'):
-        return '\\'
-    return os.sep
 
 
 def _format_path_for_display(path: str, settings) -> str:

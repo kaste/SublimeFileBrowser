@@ -1,0 +1,172 @@
+import os
+import tempfile
+from pathlib import Path
+from unittest import mock
+
+import sublime
+from unittesting import DeferrableViewTestCase
+
+from FileBrowser.common import BROWSE_SYNTAX
+from FileBrowser.show import retarget_dired_view
+
+
+class DiredRenameTest(DeferrableViewTestCase):
+    def setUp(self):
+        # Listings start git in their directory. On Windows, a running process
+        # keeps its working directory from being deleted.
+        vcs = mock.patch('FileBrowser.dired_misc.CallVCS')
+        vcs.start()
+        self.addCleanup(vcs.stop)
+
+    def test_edit_only_indexed_names_and_restore_stats(self):
+        self.check_names(True, commit=True)
+
+    def test_cancel_discards_edit_with_stats_off(self):
+        self.check_names(False, commit=False)
+
+    def check_names(self, stats, commit):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root, 'folder.name')
+            folder.mkdir()
+            empty = folder / 'empty'
+            empty.mkdir()
+            child = folder / ' child.\u200bHE\u2063'
+            child.touch()
+            settings = self.view.settings()
+            self.view.assign_syntax(BROWSE_SYNTAX)
+            settings.set('dired_autorefresh', False)
+            settings.set('dired_header', True)
+            settings.set('dired_display_path_separator', 'windows')
+            settings.set('dired_show_stats', stats)
+            retarget_dired_view(self.view, root)
+            expanded = [str(d) + os.sep for d in (folder, empty)]
+            self.view.run_command('dired_refresh', {'to_expand': expanded})
+            index = settings.get('dired_index')
+            row = index.index(str(child))
+            self.view.sel().clear()
+            self.view.sel().add(sublime.Region(self.view.text_point(row, 4)))
+            self.view.run_command('dired_rename')
+            self.assertEqual(self.view.rowcol(self.view.sel()[0].b), (row, 4))
+            self.assertEqual(settings.get('dired_index'), index)
+            self.assertEqual(set(settings.get('dired_expanded_paths')), set(expanded))
+            self.assertEqual(self.line(row), '\t≡ ' + child.name)
+            self.assertEqual(self.line(index.index(expanded[0])), '▾ folder.name' + os.sep)
+            self.assertEqual(self.line(index.index(expanded[1])), '	▾ empty' + os.sep)
+            self.assertIn('[RENAME MODE]', self.line(1))
+            self.assertTrue(self.view.match_selector(self.view.text_point(row, 0) + 10,
+                                                     'string.name.file.dired'))
+            self.assertEqual(settings.get('dired_show_stats'), stats)
+            self.view.run_command('insert', {'characters': 'new.'})
+            command = 'dired_rename_commit' if commit else 'dired_rename_cancel'
+            self.view.run_command(command)
+            target = child.with_name(' new.' + child.name[1:]) if commit else child
+            self.assertTrue(target.is_file())
+            self.assertIn(str(target), settings.get('dired_index'))
+            self.assertEqual(settings.get('dired_show_stats'), stats)
+            self.assertEqual(self.line(row).count('\u200b'), 2 if stats else 1)
+
+    def test_caret_in_the_stats_column_stays_on_its_row(self):
+        with tempfile.TemporaryDirectory() as root:
+            for name in ('a', 'b'):
+                Path(root, name).touch()
+            self.view.assign_syntax(BROWSE_SYNTAX)
+            settings = self.view.settings()
+            settings.set('dired_autorefresh', False)
+            settings.set('dired_show_stats', True)
+            retarget_dired_view(self.view, root)
+            row = settings.get('dired_index').index(str(Path(root, 'a')))
+            end = self.view.line(self.view.text_point(row, 0)).b
+            self.view.sel().clear()
+            self.view.sel().add(sublime.Region(end))
+            self.view.run_command('dired_rename')
+            self.assertEqual(self.view.rowcol(self.view.sel()[0].b), (row, len('≡ a')))
+            self.view.run_command('dired_rename_cancel')
+
+    def test_undo_at_entry_never_restores_decorated_names(self):
+        self.check_undo(edit_name=False)
+
+    def test_undo_an_edit_then_commit_preserves_the_original_filename(self):
+        self.check_undo(edit_name=True)
+
+    def check_undo(self, edit_name):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            original = folder / 'file.\u200bHE\u2062'
+            original.touch()
+            self.view.assign_syntax(BROWSE_SYNTAX)
+            settings = self.view.settings()
+            settings.set('dired_autorefresh', False)
+            settings.set('dired_show_hidden_files', True)
+            settings.set('dired_hidden_files_patterns', ['*'])
+            retarget_dired_view(self.view, root, goto=original.name)
+            for stats in (True, False):
+                settings.set('dired_show_stats', stats)
+                self.view.run_command('dired_refresh', {'goto': original.name})
+                row = settings.get('dired_index').index(str(original))
+                naked = '≡ ' + original.name
+                self.assertNotEqual(self.line(row), naked)
+                self.view.run_command('dired_rename')
+                if edit_name:
+                    self.view.run_command('insert', {'characters': 'changed.'})
+                    self.assertEqual(self.line(row), '≡ changed.' + original.name)
+                self.view.run_command('undo')
+                self.assertEqual(self.line(row), naked)
+                self.view.run_command('dired_rename_commit')
+                self.assertEqual(list(folder.iterdir()), [original])
+                self.assertFalse(settings.get('dired_rename_mode'))
+
+    def test_renaming_expanded_ancestor_keeps_nested_rows_visible(self):
+        with tempfile.TemporaryDirectory() as root:
+            outer = Path(root, 'outer')
+            inner = outer / 'inner'
+            inner.mkdir(parents=True)
+            (inner / 'f').touch()
+            self.view.assign_syntax(BROWSE_SYNTAX)
+            settings = self.view.settings()
+            settings.set('dired_autorefresh', False)
+            retarget_dired_view(self.view, root, goto='outer')
+            expanded = [str(d) + os.sep for d in (outer, inner)]
+            self.view.run_command('dired_refresh', {'to_expand': expanded, 'goto': 'outer'})
+            self.assertIn(str(inner / 'f'), settings.get('dired_index'))
+            self.view.run_command('dired_rename')
+            self.view.run_command('insert', {'characters': 'x'})
+            self.view.run_command('dired_rename_commit')
+            new_outer = Path(root, 'xouter')
+            new_inner = new_outer / 'inner'
+            self.assertTrue((new_inner / 'f').is_file())
+            self.assertEqual(set(settings.get('dired_expanded_paths')),
+                             {str(d) + os.sep for d in (new_outer, new_inner)})
+            self.assertIn(str(new_inner / 'f'), settings.get('dired_index'))
+
+    def test_can_omit_the_directory_separator(self):
+        with tempfile.TemporaryDirectory() as root:
+            original = Path(root, 'folder')
+            original.mkdir()
+            self.view.assign_syntax(BROWSE_SYNTAX)
+            self.view.settings().set('dired_autorefresh', False)
+            retarget_dired_view(self.view, root, goto='folder')
+            self.view.run_command('dired_rename')
+            row = self.view.settings().get('dired_index').index(str(original) + os.sep)
+            start = self.view.text_point(row, 2)
+            self.view.sel().clear()
+            self.view.sel().add(sublime.Region(start, self.view.line(start).b))
+            self.view.run_command('insert', {'characters': 'renamed'})
+            self.view.run_command('dired_rename_commit')
+            self.assertTrue(Path(root, 'renamed').is_dir())
+            self.assertFalse(original.exists())
+
+    def test_refuse_added_line_at_eof(self):
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, 'file').touch()
+            self.view.assign_syntax(BROWSE_SYNTAX)
+            self.view.settings().set('dired_autorefresh', False)
+            retarget_dired_view(self.view, root)
+            self.view.run_command('dired_rename')
+            self.view.run_command('append', {'characters': '\n'})
+            with mock.patch.object(sublime, 'error_message') as error:
+                self.view.run_command('dired_rename_commit')
+            error.assert_called_once_with('You cannot add or remove lines')
+            self.view.run_command('dired_rename_cancel')
+
+    def line(self, row):
+        return self.view.substr(self.view.line(self.view.text_point(row, 0)))

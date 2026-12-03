@@ -16,8 +16,8 @@ from sublime import Region
 from sublime_plugin import TextCommand
 
 from .common import (
-    DiredBaseCommand, relative_path, emit_event,
-    NT, PARENT_SYM, MARK_OPTIONS)
+    DiredBaseCommand, display_path_separator, relative_path, emit_event,
+    NT, PARENT_SYM, RENAME_SYNTAX)
 from . import prompt
 from .busy_spinner import busy_indicator
 
@@ -142,25 +142,50 @@ class dired_delete(TextCommand, DiredBaseCommand):
 
 
 class dired_rename(TextCommand, DiredBaseCommand):
+    def run_(self, edit_token, args):
+        super().run_(edit_token, args)
+        # The entry rewrite only reaches undo history when its edit finishes.
+        if self.view.settings().get('dired_rename_mode'):
+            self.view.clear_undo_stack()
+
     def run(self, edit):
         if not self.filecount():
             return sublime.status_message('Directory seems empty, nothing could be renamed')
 
-        emit_event('ignore_view', self.view.id())
-        # Store the original filenames so we can compare later.
-        path = self.path
-        self.view.settings().set(
-            'rename',
-            [
-                f
-                for f in self.get_all_relative('' if path == 'ThisPC\\' else path)
-                if f and f != PARENT_SYM
-            ]
-        )
-        self.view.settings().set('dired_rename_mode', True)
-        self.view.set_read_only(False)
+        root = self.get_path()
+        view = self.view
+        selections = [(view.rowcol(r.a), view.rowcol(r.b)) for r in view.sel()]
+        index = self.get_all()
+        lines = view.substr(Region(0, view.size())).split('\n')
+        if len(index) != len(lines):
+            return sublime.error_message('Listing lines do not match the index')
 
+        # A backslash is legal filename text on POSIX, not an editable separator.
+        dir_sep = display_path_separator(view.settings()) if NT else os.sep
+        before = []
+        for row, entry in enumerate(index):
+            if not entry or entry == PARENT_SYM:
+                continue
+            before.append(entry[len(root):])
+            line = view.line(view.text_point(row, 0))
+            prefix = view.substr(Region(line.a, self._get_name_point(line)))
+            stem = entry.rstrip(os.sep)
+            lines[row] = prefix + (basename(stem) or stem)
+            if entry.endswith(os.sep):
+                lines[row] += dir_sep
+
+        emit_event('ignore_view', view.id())
+        view.settings().set('rename', before)
+        view.settings().set('dired_rename_mode', True)
+        view.set_read_only(False)
+        view.assign_syntax(RENAME_SYNTAX)
+        view.replace(edit, Region(0, view.size()), '\n'.join(lines))
         self.set_ui_in_rename_mode(edit)
+        view.sel().clear()
+        for start, end in selections:
+            # Browse rows are longer: a column in their stats may not exist here.
+            view.sel().add(Region(view.text_point(*start, clamp_column=True),
+                                  view.text_point(*end, clamp_column=True)))
 
         self.view.set_status(
             "__FileBrowser__",
@@ -171,10 +196,6 @@ class dired_rename(TextCommand, DiredBaseCommand):
             )
         )
 
-        # Mark the original filename lines so we can make sure they are in the same place.
-        r = self.fileregion()
-        self.view.add_regions('rename', [r], '', '', MARK_OPTIONS)
-
 
 class dired_rename_cancel(TextCommand, DiredBaseCommand):
     """Cancel rename mode"""
@@ -182,61 +203,61 @@ class dired_rename_cancel(TextCommand, DiredBaseCommand):
         emit_event('watch_view', self.view.id())
         self.view.settings().erase('rename')
         self.view.settings().set('dired_rename_mode', False)
-        self.view.erase_regions('rename')
         self.view.run_command('dired_refresh')
 
 
 class dired_rename_commit(TextCommand, DiredBaseCommand):
     def run(self, edit):
         if not self.view.settings().has('rename'):
-            # Shouldn't happen, but we want to cleanup when things go wrong.
-            self.view.run_command('dired_refresh')
+            self.view.run_command('dired_rename_cancel')
             return
 
         before = self.view.settings().get('rename')
-        # We marked the set of files with a region.  Make sure the region still has the same
-        # number of files.
-        after  = self.get_after()
-
-        if len(after) != len(before):
+        self.load_index()
+        if self.view.rowcol(self.view.size())[0] + 1 != len(self.index):
             return sublime.error_message('You cannot add or remove lines')
+
+        after = []
+        expanded = {}  # Original relative directory -> final expanded directory.
+        for row, entry in enumerate(self.index):
+            if not entry or entry == PARENT_SYM:
+                continue
+            point = self.view.text_point(row, 0)
+            line = self.view.line(point)
+            kind = 'directory' if entry.endswith(os.sep) else 'file'
+            if not self.view.match_selector(point, 'dired.item.' + kind):
+                return sublime.error_message('Keep the entry icon before the name')
+            start = self._get_name_point(line)
+            name = self.view.substr(Region(start, line.b))
+            if kind == 'directory' and name.endswith(('/', os.sep)):
+                name = name[:-1]
+            drive_root = not basename(entry.rstrip(os.sep))
+            if drive_root and name != entry.rstrip(os.sep):
+                return sublime.error_message('You cannot rename a disk')
+            if name in ('', '.', '..') or (not drive_root and basename(name) != name):
+                return sublime.error_message('Enter a single file or directory name')
+            old = before[len(after)].rstrip(os.sep)
+            new = name if drive_root else join(dirname(old), name)
+            if kind == 'directory':
+                new += os.sep
+                if self.view.substr(start - 2) == '▾':
+                    # Parents precede children in the index. Disk operations
+                    # still need the old parent until its children are renamed.
+                    parent = dirname(old)
+                    expanded[old] = join(expanded.get(parent, parent), name)
+            after.append(new)
 
         if len(set(after)) != len(after):
             return self.report_conflicts(before, after)
 
         self.apply_renames(before, after)
 
-        self.view.erase_regions('rename')
         self.view.settings().erase('rename')
         self.view.settings().set('dired_rename_mode', False)
         emit_event('watch_view', self.view.id())
-        self.view.run_command('dired_rescan', {'to_expand': self.re_expand_new_names()})
-
-    def get_after(self):
-        '''Return list of all filenames in the view'''
-        self.load_index()
-        path = self.path
-        lines = self._get_lines(self.view.get_regions('rename'), self.fileregion())
-        return [self._new_name(line, path=path) for line in lines]
-
-    def _new_name(self, line, path=None, full=False):
-        '''Return new name for line
-        full
-            if True return full path, otherwise relative to path variable
-        path
-            root, returning value is relative to it
-        '''
-        if full:
-            parent = dirname(self.get_fullpath_for(line).rstrip(os.sep))
-        else:
-            parent = dirname(self.get_parent(line, path).rstrip(os.sep))
-        new_name = self.view.substr(Region(self._get_name_point(line), line.b))
-        if os.sep in new_name:  # ignore trailing errors, e.g. <empty>
-            new_name = new_name.split(os.sep)[0] + os.sep
-        SEPARATOR = '\u200b'
-        if SEPARATOR in new_name:
-            new_name = new_name.split(SEPARATOR)[0].rstrip()
-        return join(parent, new_name)
+        root = self.get_path()
+        to_expand = [join(root, directory) + os.sep for directory in expanded.values()]
+        self.view.run_command('dired_rescan', {'to_expand': to_expand})
 
     def report_conflicts(self, before, after):
         '''
@@ -310,11 +331,6 @@ class dired_rename_commit(TextCommand, DiredBaseCommand):
             retarget(orig, join(path, a), window)
             existing.remove(b)
             existing.add(a)
-
-    def re_expand_new_names(self):
-        '''Make sure that expanded directories will keep state if were renamed'''
-        expanded = [self.view.line(r) for r in self.view.find_all(r'^\s*▾')]
-        return [self._new_name(line, full=True) for line in expanded]
 
 
 def retarget(a, b, window=None):

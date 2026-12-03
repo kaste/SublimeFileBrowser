@@ -50,6 +50,9 @@ if NT:
     import ctypes
 
 
+BROWSE_SYNTAX = 'Packages/FileBrowser/dired.sublime-syntax'
+RENAME_SYNTAX = 'Packages/FileBrowser/rename/dired.sublime-syntax'
+
 MARK_OPTIONS = sublime.DRAW_NO_OUTLINE
 RE_FILE = re.compile(r'^(\s*)([^\\//].*)$')
 PARENT_SYM = "⠤"
@@ -174,6 +177,15 @@ def get_group(groups, nag):
     else:
         group = nag - 1
     return group
+
+
+def display_path_separator(settings) -> str:
+    value = (settings.get('dired_display_path_separator') or 'native').lower()
+    if value in ('posix', 'unix', '/'):
+        return '/'
+    if value in ('windows', 'nt', '\\'):
+        return '\\'
+    return os.sep
 
 
 def relative_path(rpath):
