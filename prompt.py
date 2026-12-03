@@ -117,21 +117,11 @@ class dired_complete(TextCommand, DiredBaseCommand):
 
     def get_completions(self, path, prefix):
         '''return tuple (completion(list, may be empty), error(boolean))'''
-        # self.view is prompt, so get settings of active view in active window
-        self.show_hidden = (
-            sublime
-            .active_window()
-            .active_view()
-            .settings()
-            .get('dired_show_hidden_files', True)
-        )
-        self.show_system = (
-            sublime
-            .active_window()
-            .active_view()
-            .settings()
-            .get('dired_show_system_files', True)
-        )
+        # The input panel isn't the listing: read visibility from the active view.
+        window = self.view.window() or sublime.active_window()
+        context_view = window.active_view() or self.view
+        self.show_hidden = context_view.settings().get('dired_show_hidden_files', True)
+        self.show_system = context_view.settings().get('dired_show_system_files', True)
         dirs, error = self.list_only_dirs(path)
         if error:
             sublime.error_message(
