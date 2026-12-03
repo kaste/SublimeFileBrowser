@@ -7,6 +7,7 @@ from os.path import isdir, basename
 
 from .common import DiredBaseCommand
 from .show import show
+from .sidebar_excludes import directory_key
 
 
 def load_jump_points():
@@ -39,9 +40,8 @@ class dired_jump(TextCommand, DiredBaseCommand):
         if not jp:
             status_message("No jump points available. To create jump point for this directory use 'P'.")
             return
-        # show_quick_panel didn't work with dict_items
         self.new_window = new_window
-        self.jump_points = [[n, t] for n, t in jp]
+        self.jump_points = jp
         self.display_jump_points = []
         longest_name = max([len(n) for n in jump_names().values()])
         for n, t in jp:
@@ -52,8 +52,20 @@ class dired_jump(TextCommand, DiredBaseCommand):
         self.view.window().show_quick_panel(
             self.display_jump_points,
             self.on_pick_point,
-            sublime.MONOSPACE_FONT
+            sublime.MONOSPACE_FONT,
+            selected_index=self.initial_index() if not new_window else 0,
         )
+
+    def initial_index(self):
+        if not self.path:
+            return 0
+
+        current = directory_key(self.path)
+        origin = self.view.settings().get('dired_jump_origin')
+        targets = [directory_key(path) for _, path in self.jump_points]
+        if origin != current and origin in targets:
+            return targets.index(origin)
+        return next((i for i, target in enumerate(targets) if target != current), 0)
 
     def on_pick_point(self, index):
         if index == -1:
@@ -66,7 +78,10 @@ class dired_jump(TextCommand, DiredBaseCommand):
             if self.new_window is True or ((not smart_jump) and auto) or (smart_jump and auto and len(self.view.window().views()) > 0):
                 self.view.run_command("dired_open_in_new_window", {"project_folder": [target]})
             else:
+                origin = self.path and directory_key(self.path)
                 show(self.view.window(), target, reuse_view=self.view, record_history=True)
+                if origin and origin != directory_key(target):
+                    self.view.settings().set('dired_jump_origin', origin)
                 status_message("Jumping to point '{0}' complete".format(name))
         else:
             # workaround ST3 bug https://github.com/SublimeText/Issues/issues/39

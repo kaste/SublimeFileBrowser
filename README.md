@@ -286,6 +286,8 @@ There are several ways to view your Jump list:
 
 ##### Jump List in a Quick Panel in Browse Mode
 While in *Browse Mode*, you can press <kbd>p</kbd> to view the *Jump List* in a Sublime quick panel.
+If you jump from one saved folder to another, the panel preselects the folder you left the next
+time you open it. Press <kbd>p</kbd> then <kbd>Enter</kbd> to jump back and forth.
 
 ![Jump List quick panel showing the FileBrowser and Packages jump points](assets/jump-list-quick-panel.png)
 
