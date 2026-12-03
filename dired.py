@@ -1687,7 +1687,9 @@ def format_items(items, show_stats, tab_size, dir_sep: str):
         size_part, timestamp = format_stats(e, show_stats)
         flags = ('H' if e.hidden else '') + ('E' if e.excluded else '')
         if show_stats:
-            suffix = ''.join('  ' + part for part in (timestamp, flags) if part)
+            suffix = f'  {timestamp}' if timestamp else ''
+            if flags:
+                suffix += f' {flags}'
         else:
             suffix = COMPACT_TAGS[flags] if flags or e.name.endswith(RESERVED_TAILS) else ''
         rendered.append((base_line, display_len, size_part, suffix))

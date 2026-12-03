@@ -69,7 +69,7 @@ class VisibilityLayoutTest(DeferrableViewTestCase):
                 if stats:
                     self.assertEqual(line.count(SEPARATOR), 1 + item.name.count(SEPARATOR))
                     self.assertEqual(line.rpartition(SEPARATOR)[2].strip(),
-                                     '  '.join(s for s in ('DIR' if item.is_dir else '', flags) if s))
+                                     ' '.join(s for s in ('DIR' if item.is_dir else '', flags) if s))
                     self.assertTrue(self.view.match_selector(end - 1, 'string.name.' + kind + '.stats'))
                 else:
                     label = '\t' + ('▸ ' if item.is_dir else '≡ ') + item.name

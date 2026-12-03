@@ -140,7 +140,7 @@ class ListingSchemeTest(DeferrableViewTestCase):
             self.view.assign_syntax(schemes.BROWSE_SYNTAX)
             text = '\n'.join(label + '  \u200b42' + suffix
                              for label in ('▸ folder/', '≡ sample.py')
-                             for suffix in ('', '  H', '  E', '  HE'))
+                             for suffix in ('', ' H', ' E', ' HE'))
             self.view.run_command('append', {'characters': text})
 
             def color(row, col):

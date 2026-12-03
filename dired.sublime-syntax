@@ -8,7 +8,7 @@ variables:
   stats: '(?: *\x{200B}[^\x{200B}]*)?'
   tag: ''
   # The last separator starts the generated stats, even for names containing ZWS.
-  flags: '\x{200B}[^\x{200B}]*  '
+  flags: '\x{200B}[^\x{200B}]* '
   hidden: '{{flags}}H'
   excluded: '{{flags}}E'
   both: '{{flags}}HE'
