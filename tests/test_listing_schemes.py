@@ -192,6 +192,24 @@ class SchemeFilesTest(unittest.TestCase):
                          [overrides['*'], overrides['One Dark (SL)']])
         self.assertEqual(schemes.style_layers(overrides, 'Breakers'), [overrides['*']])
 
+    def test_save_resamples_sources_but_not_the_generated_extension(self):
+        output = schemes.output_directory()
+        filename = 'Example' + schemes.EXTENSION
+        listener = schemes.DiredColorSchemeListener()
+
+        with patch.object(schemes, '_ready', {'Example'}), \
+                patch.object(schemes.sublime, 'set_timeout') as schedule:
+            def save(path):
+                listener.on_post_save(SimpleNamespace(file_name=lambda: str(path)))
+
+            save(output / filename)
+            schedule.assert_not_called()
+
+            for source in (output.parent / filename, output / 'Example.tmTheme'):
+                save(source)
+                schedule.assert_called_once()
+                schedule.reset_mock()
+
     def test_shared_previews_generate_once_and_survive_until_last_user_closes(self):
         syntax = 'Packages/FileBrowser/dired.sublime-syntax'
         settings = {'syntax': syntax, 'color_scheme': 'Mariana' + schemes.EXTENSION}

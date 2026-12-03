@@ -86,13 +86,15 @@ class DiredColorSchemeListener(sublime_plugin.EventListener):
     def on_post_save(self, view):
         path = view.file_name()
         name = scheme_name(path) if path else None
-        if name in _ready:
-            def resample():
-                if _enabled and name in _ready:
-                    _ready.remove(name)
-                    ensure_schemes(s for s in held_sources() if scheme_name(s) == name)
+        if name not in _ready or Path(path) == output_directory() / (name + EXTENSION):
+            return
 
-            sublime.set_timeout(resample, 300)
+        def resample():
+            if _enabled and name in _ready:
+                _ready.remove(name)
+                ensure_schemes(s for s in held_sources() if scheme_name(s) == name)
+
+        sublime.set_timeout(resample, 300)
 
 
 def settings_changed():
