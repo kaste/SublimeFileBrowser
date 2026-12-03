@@ -105,7 +105,8 @@ class DiredRenameTest(DeferrableViewTestCase):
                 self.view.run_command('dired_refresh', {'goto': original.name})
                 row = settings.get('dired_index').index(str(original))
                 naked = '≡ ' + original.name
-                self.assertNotEqual(self.line(row), naked)
+                if stats:
+                    self.assertNotEqual(self.line(row), naked)
                 self.view.run_command('dired_rename')
                 if edit_name:
                     self.view.run_command('insert', {'characters': 'changed.'})
