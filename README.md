@@ -447,7 +447,7 @@ Disabling auto-refresh disables this fallback too.
 
 ## Tweaking Look and Feel
 
-#### Listing colors
+#### Dired view colors
 
 The dired view uses your active color scheme, and roughly derives colors
 from `--greenish` and `--blueish` and `line_diff_modified/--yellowish`.
@@ -504,7 +504,7 @@ for the schemes used by open dired views, including both schemes when using
 automatic light/dark switching. A handwritten file at the destination is left
 alone. Don't edit generated files. The Jump List uses your active
 scheme directly. To give it a different scheme, set `color_scheme` in
-`Packages/User/dired_jumplist.sublime-settings`. Help keeps its bundled scheme.
+`Packages/User/dired_jumplist.sublime-settings`. The help panel keeps its bundled scheme.
 
 #### Customizing UI Elements
 If you don't like `⠤` symbol and want to hide it (then you should use keyboard binding `backspace`

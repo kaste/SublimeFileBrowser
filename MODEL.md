@@ -1,7 +1,17 @@
 # FileBrowser model
 
-This file captures the current data model and path conventions used by the
-FileBrowser (dired) views.
+This file defines FileBrowser's terms and the path and view invariants they use.
+
+## Views and modes
+
+- **dired view**: FileBrowser's main view, where you browse directories and
+  act on files. The view displays a directory listing. For example, hiding
+  file stats makes the listing more compact.
+- **Rename mode**: the mode of a dired view where you edit entry names in place.
+  Entering Rename mode does not open a separate view.
+- **Jump List**: a separate view of saved jump points.
+- **Help**: a separate view of FileBrowser's command reference, currently
+  presented as an output panel.
 
 ## Path and view invariants
 
