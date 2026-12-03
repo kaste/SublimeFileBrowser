@@ -3,9 +3,39 @@
 name: dired
 hidden: true
 scope: text.dired
+variables:
+  entry: '^[ \t]*[▸▾≡] '
+  stats: '(?: *\x{200B}[^\x{200B}]*)?'
+  tag: ''
+  # The last separator starts the generated stats, even for names containing ZWS.
+  flags: '\x{200B}[^\x{200B}]*  '
+  hidden: '{{flags}}H'
+  excluded: '{{flags}}E'
+  both: '{{flags}}HE'
 contexts:
   main:
-    - match: '^(\s*)([▸▾] )([^\/]*?)([/\\])?\s*(<.*>)?(\s*\x{200B}(.*))?$'
+    - match: '(?={{entry}}.*{{both}}$)'
+      push:
+        - meta_scope: dired.excluded dired.fileattr.hidden
+        - include: flagged-item
+    - match: '(?={{entry}}.*{{hidden}}$)'
+      push:
+        - meta_scope: dired.fileattr.hidden
+        - include: flagged-item
+    - match: '(?={{entry}}.*{{excluded}}$)'
+      push:
+        - meta_scope: dired.excluded
+        - include: flagged-item
+    - include: item
+    - include: heading
+
+  flagged-item:
+    - include: item
+    - match: '$'
+      pop: true
+
+  item:
+    - match: '^([ \t]*)([▸▾] )(.*)([/\x{005C}])(\t<.*?>)?({{stats}}){{tag}}$'
       scope: dired.item.directory
       captures:
         1: indent
@@ -14,7 +44,7 @@ contexts:
         4: punctuation.definition.directory.slash.dired
         5: string.error.dired
         6: string.name.directory.stats.dired
-    - match: '^(\s*)(≡ )(.*?(\.[^\.\n]+?)?)(\s*\x{200B}(.*))?$'
+    - match: '^([ \t]*)(≡ )(.*?(\.[^.\n]*?)?)({{stats}}){{tag}}$'
       scope: dired.item.file
       captures:
         1: indent
@@ -22,7 +52,6 @@ contexts:
         3: string.name.file.dired
         4: string.name.file.extension.dired
         5: string.name.file.stats.dired
-    - include: heading
 
   heading:
     - match: '^⠤(\s*\[.+\]){0,1}$'

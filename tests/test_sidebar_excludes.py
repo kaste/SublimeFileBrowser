@@ -15,12 +15,12 @@ class SidebarExcludesTest(DeferrableTestCase):
     def test_folder_patterns_use_complete_names_and_path_components(self):
         yield from self.project({'path': str(self.root)})
         self.patterns('folder_exclude_patterns', [
-            '.Trash-*', 'FDIR?', 'build[12]', 'old*cache', 'part/leaf/', 'pdir/item/*',
+            'Trash-*', 'FDIR?', 'build[12]', 'old*cache', 'part/leaf/', 'pdir/item/*',
             '//anchor/out', '//star/*/cache', '//dbl/**/cache', '//q/a?b',
             self.absolute_pattern('absolute/cache'),
         ])
         hidden = [
-            '.Trash-13', 'n/FDIRa', 'build[12]', 'n/part/leaf', 'pdir/item/child',
+            'Trash-13', 'n/FDIRa', 'build[12]', 'n/part/leaf', 'pdir/item/child',
             'anchor/out', 'star/a/b/cache', 'dbl/a/cache', 'q/axb', 'absolute/cache', 'old-cache',
         ]
         visible = [
@@ -29,7 +29,7 @@ class SidebarExcludesTest(DeferrableTestCase):
         ]
         for path in hidden + visible:
             (self.root / path).mkdir(parents=True, exist_ok=True)
-        files = ['n/.Trash-13', 'pdir/item/direct.py', 'n/part/leaf/in.py']
+        files = ['n/Trash-13', 'pdir/item/direct.py', 'n/part/leaf/in.py']
         for path in files:
             (self.root / path).touch()
         rows = self.walk(self.root)
@@ -323,6 +323,11 @@ class SidebarExcludesTest(DeferrableTestCase):
                 items, error = self.command.list_directory(str(root / 'src'))
                 self.assertEqual(error, '')
                 self.assertEqual(set(items), names - excluded, (tree, root))
+                self.settings.set('dired_show_hidden_files', True)
+                entries, error = self.command.walkdir(str(root / 'src'))
+                self.assertEqual(error, '')
+                self.assertEqual({e.name for e in entries if e.excluded}, excluded)
+                self.settings.set('dired_show_hidden_files', False)
 
     def patterns(self, key, values, resource='Preferences.sublime-settings'):
         settings = sublime.load_settings(resource)

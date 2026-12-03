@@ -34,7 +34,9 @@ class EntryInfo(NamedTuple):
     is_dir: bool
     size: int | None
     mtime: float | None
-    attributes: int = 0
+    hidden: bool = False
+    system: bool = False
+    excluded: bool = False
 
 
 class ListingItem(NamedTuple):
@@ -46,12 +48,15 @@ class ListingItem(NamedTuple):
     depth: int
     expanded: bool
     note: str
+    hidden: bool = False
+    excluded: bool = False
 
 if NT:
     import ctypes
 
 
 BROWSE_SYNTAX = 'Packages/FileBrowser/dired.sublime-syntax'
+COMPACT_SYNTAX = 'Packages/FileBrowser/compact/dired.sublime-syntax'
 RENAME_SYNTAX = 'Packages/FileBrowser/rename/dired.sublime-syntax'
 
 MARK_OPTIONS = sublime.DRAW_NO_OUTLINE
@@ -339,6 +344,12 @@ class DiredBaseCommand:
             name_point = line.a
         return name_point + (2 if 'parent_dir' not in scope else 0)
 
+    def _directory_label_end(self, line, path):
+        """Point after the displayed slash, even if the name looks like a note."""
+        stem = path.rstrip(os.sep)
+        name = basename(stem) or stem  # drive root
+        return self._get_name_point(line) + len(name) + 1
+
     def show_parent(self):
         return self.view.settings().get('dired_show_parent', False)
 
@@ -599,13 +610,13 @@ class DiredBaseCommand:
                     note = sub_err or ('' if sub_entries else empty_note(sub_hidden))
                     entries.append(ListingItem(
                         info.name, full_path, True, info.size, info.mtime,
-                        depth, True, note
+                        depth, True, note, info.hidden, info.excluded
                     ))
                     entries.extend(sub_entries)
                 else:
                     entries.append(ListingItem(
                         info.name, full_path, info.is_dir, info.size, info.mtime,
-                        depth, False, ""
+                        depth, False, "", info.hidden, info.excluded
                     ))
 
             return entries, '', 0 if infos else len(candidates)
@@ -647,18 +658,13 @@ class DiredBaseCommand:
             self, 'show_system', settings.get('dired_show_system_files', True)
         )
 
-        system_mask = 0 if show_system else FILE_ATTRIBUTE_SYSTEM
-        hidden_mask = 0 if show_hidden else FILE_ATTRIBUTE_HIDDEN
-        sidebar = None
-        hidden_match = None
-        if not show_hidden:
-            sidebar = SidebarExcludes(context_view or self.view)
-            hidden_patterns = settings.get('dired_hidden_files_patterns') or []
-            if isinstance(hidden_patterns, str):
-                hidden_patterns = [hidden_patterns]
-            hidden_match = _compile_fnmatch(
-                tuple(p for p in hidden_patterns if isinstance(p, str))
-            )
+        sidebar = SidebarExcludes(context_view or self.view)
+        hidden_patterns = settings.get('dired_hidden_files_patterns') or []
+        if isinstance(hidden_patterns, str):
+            hidden_patterns = [hidden_patterns]
+        hidden_match = _compile_fnmatch(
+            tuple(p for p in hidden_patterns if isinstance(p, str))
+        )
 
         def scan(
             path: str, *, sortfunc=NATURAL_SORT, fresh=False, transient=False
@@ -672,16 +678,23 @@ class DiredBaseCommand:
             if not path:  # drive listing
                 return sorted(entries, key=NATURAL_SORT), entries
 
-            if system_mask:  # not part of the H toggle
-                entries = [e for e in entries if not e.attributes & system_mask]
-            visible = entries
-            if hidden_mask:
-                visible = [e for e in visible if not e.attributes & hidden_mask]
-            if sidebar:
-                visible = sidebar.visible(path, visible)
+            if not show_system:  # not part of the H toggle
+                entries = [e for e in entries if not e.system]
+
+            visible = sidebar.visible(path, entries)
             if hidden_match:
                 normcase = os.path.normcase
                 visible = [e for e in visible if not hidden_match(normcase(e.name))]
+
+            if show_hidden:
+                if len(visible) != len(entries):
+                    # Excludes depend on this view, unlike the cached scan.
+                    included = set(visible)
+                    entries = [e if e in included else e._replace(excluded=True)
+                               for e in entries]
+                visible = entries
+            else:
+                visible = [e for e in visible if not e.hidden]
             return sorted(visible, key=sortfunc), entries
 
         return scan
@@ -1099,10 +1112,18 @@ def _do_scandir(path: str) -> list[EntryInfo]:
             is_directory = is_directory or is_windows_directory_link(stat_res)
             size = stat_res.st_size if stat_res and not is_directory else None
             mtime = stat_res.st_mtime if stat_res else None
-            attrs = getattr(stat_res, 'st_file_attributes', 0)
-            items.append(EntryInfo(name, is_directory, size, mtime, attrs))
+            hidden, system = platform_visibility(name, stat_res)
+            items.append(EntryInfo(name, is_directory, size, mtime, hidden, system))
 
     return items
+
+
+def platform_visibility(name, info):
+    if NT:
+        attrs = getattr(info, 'st_file_attributes', 0)
+        return bool(attrs & FILE_ATTRIBUTE_HIDDEN), bool(attrs & FILE_ATTRIBUTE_SYSTEM)
+    hidden = name.startswith('.') or (OSX and getattr(info, 'st_flags', 0) & stat.UF_HIDDEN)
+    return bool(hidden), False
 
 
 def display_path(folder: str) -> str:

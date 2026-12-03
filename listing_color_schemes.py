@@ -11,7 +11,7 @@ from xml.parsers.expat import ExpatError
 import sublime
 import sublime_plugin
 
-from .common import BROWSE_SYNTAX, RENAME_SYNTAX
+from .common import BROWSE_SYNTAX, COMPACT_SYNTAX, RENAME_SYNTAX
 from .lib.listing_colors import listing_rules
 
 
@@ -197,7 +197,7 @@ def listing_views():
 
 
 def is_listing(settings):
-    return settings.get('syntax') in (BROWSE_SYNTAX, RENAME_SYNTAX)
+    return settings.get('syntax') in (BROWSE_SYNTAX, COMPACT_SYNTAX, RENAME_SYNTAX)
 
 
 def view_schemes(settings):

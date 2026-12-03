@@ -13,7 +13,7 @@ from sublime_plugin import EventListener, WindowCommand, TextCommand
 from .common import (
     DiredBaseCommand, ListingItem, calc_width, display_path, emit_event, get_group, hijack_window,
     history_replace, set_proper_scheme, NT, PARENT_SYM, active_filter_query, filter_entries,
-    BROWSE_SYNTAX, listings, sync_view_watches, filter_snapshots,
+    BROWSE_SYNTAX, COMPACT_SYNTAX, listings, sync_view_watches, filter_snapshots,
     path_error, is_windows_directory_link, display_path_separator, empty_note)
 from .sidebar_excludes import project_root_for_path, resolve_project_root
 from . import prompt
@@ -23,6 +23,8 @@ from .jumping import jump_names
 
 ICON    = '𝌆'
 SEPARATOR = '\u200b'
+COMPACT_TAGS = {'H': '\u2061', 'E': '\u2062', 'HE': '\u2063', '': '\u2060'}
+RESERVED_TAILS = tuple(COMPACT_TAGS.values())
 STATS_PADDING = 2
 MIN_NAME_COL_WIDTH = 10
 
@@ -250,8 +252,10 @@ class dired_refresh(TextCommand, DiredBaseCommand):
         """
         if self.view.settings().get('dired_rename_mode'):
             return  # Do not replace editable names during a background refresh.
-        if self.view.settings().get('syntax') != BROWSE_SYNTAX:
-            self.view.assign_syntax(BROWSE_SYNTAX)
+        settings = self.view.settings()
+        syntax = BROWSE_SYNTAX if settings.get('dired_show_stats', False) else COMPACT_SYNTAX
+        if settings.get('syntax') != syntax:
+            self.view.assign_syntax(syntax)
 
         # after restart ST, callback seems to disappear, so reset callback on each refresh
         # for more reliability
@@ -973,29 +977,22 @@ class dired_expand(TextCommand, DiredBaseCommand):
 
         directory_prefix, term, extension = active_filter_query(settings)
         entries, err = self.walkdir(path, depth=indentation_level + 1, directory_prefix=directory_prefix)
-        _base_timestamp = None
-        if SEPARATOR in line_content:
-            stats_part = line_content.split(SEPARATOR, 1)[1].strip()
-            parts = stats_part.split(' ', 1)
-            if len(parts) == 2:
-                _base_timestamp = parts[1].strip()
-        drive, tail = os.path.splitdrive(path)
-        if tail in (os.sep, ''):
-            display_name = drive
-        else:
-            display_name = basename(path.rstrip(os.sep))
-        root_entry = ListingItem(
-            display_name,
-            path,
-            True,
-            9999,  # size not shown for dirs
-            _base_timestamp,
-            indentation_level,
-            expanded=True,
-            note=err or ('' if entries else empty_note(self.hidden_in_empty(path)))
-        )
+        # Keep the parent's original stats or compact tag, not a reconstruction
+        # of its metadata from display text. Only its icon and note can change.
+        parent = line_content.replace('▸', '▾', 1)
+        parent_width = 0
+        if err or not entries:
+            end = self._directory_label_end(line, path) - line.a
+            note = err or empty_note(self.hidden_in_empty(path))
+            label = parent[:end] + '\t<{}>'.format(note)
+            parent_width = len(label.expandtabs(tab_size))
+            if show_stats:
+                padding = max(name_width_setting - parent_width, 0) + STATS_PADDING
+                parent = label + ' ' * padding + SEPARATOR + parent.rpartition(SEPARATOR)[2]
+            else:
+                parent = label + parent[end:]
+
         entries, _ = filter_entries(entries, term, extension, first_match_depth=len(directory_prefix))
-        entries = [root_entry] + entries
         rendered, new_index = format_items(
             entries,
             show_stats,
@@ -1004,7 +1001,7 @@ class dired_expand(TextCommand, DiredBaseCommand):
         )
         max_name_width = max((display_len for _, display_len, _, _ in rendered), default=0)
         max_size_width = max((len(size_part) for _, _, size_part, _ in rendered), default=0)
-        desired_name_width = max(max_name_width, MIN_NAME_COL_WIDTH) if show_stats else max_name_width
+        desired_name_width = max(max_name_width, parent_width, MIN_NAME_COL_WIDTH)
         if show_stats and (
             desired_name_width > name_width_setting or max_size_width > size_width_setting
         ):
@@ -1015,17 +1012,16 @@ class dired_expand(TextCommand, DiredBaseCommand):
             settings.set('dired_size_col_width', max(max_size_width, size_width_setting))
             self.view.run_command('dired_refresh')
             return
-        replacement = render_items(rendered, name_width_setting, size_width_setting, show_stats)
+        children = render_items(rendered, name_width_setting, size_width_setting, show_stats)
+        replacement = [parent] + children
 
         # Compute insert point for splicing children into the index
         insert_at = 1 + self.view.rowcol(line.a)[0]
-        # Note that we exclude the root/path at the front of new_index ("[1:]").
-        self.index = self.index[:insert_at] + new_index[1:] + self.index[insert_at:]
+        self.index = self.index[:insert_at] + new_index + self.index[insert_at:]
         self.view.settings().set('dired_index', self.index)
 
         dired_count = self.view.settings().get('dired_count', 0)
-        # - 1 for the root/path which was already in the index before
-        self.view.settings().set('dired_count', dired_count + len(new_index) - 1)
+        self.view.settings().set('dired_count', dired_count + len(new_index))
 
         self.view.set_read_only(False)
         self.view.replace(edit, line, '\n'.join(replacement))
@@ -1171,15 +1167,17 @@ class dired_fold(TextCommand, DiredBaseCommand):
                 if it shall be filled with spaces to preserve alignment.
         '''
         v = self.view
-        error_regions = [
-            r for r in v.find_by_selector('string.error.dired')
-            if line.contains(r)
-        ]
-        if error_regions:
-            err = error_regions[0]
-            # Collapse if the error is at EOL position
-            collapse = (err.b == line.b)
-            return (line, err, collapse)
+        path = self.get_fullpath_for(line)
+        if path.endswith(os.sep):
+            start = self._directory_label_end(line, path)
+            if v.substr(start) == '\t':
+                suffix = v.substr(Region(start, line.b))
+                show_stats = v.settings().get('dired_show_stats', False)
+                if show_stats:
+                    note = suffix.rpartition(SEPARATOR)[0].rstrip(' ')
+                else:
+                    note = suffix[:-1] if suffix.endswith(RESERVED_TAILS) else suffix
+                return line, Region(start, start + len(note)), not show_stats
 
         current_region = v.indented_region(line.b)
         next_region    = v.indented_region(line.b + 2)
@@ -1235,7 +1233,13 @@ class dired_fold(TextCommand, DiredBaseCommand):
         v.replace(edit, icon_region, '▸')
         # Apply the change to the indented region: either actually collapse
         # (remove it) or blank it out with spaces to preserve alignment.
-        replacement = '' if collapse else ' ' * indented_region.size()
+        replacement = ''
+        if not collapse:
+            # The note starts with a tab, not a single column of padding.
+            tab = v.settings().get('tab_size', 4)
+            before = v.substr(Region(line.a, indented_region.a)).expandtabs(tab)
+            through = v.substr(Region(line.a, indented_region.b)).expandtabs(tab)
+            replacement = ' ' * (len(through) - len(before))
         v.replace(edit, indented_region, replacement)
         v.set_read_only(True)
         if self.view.settings().get('dired_autorefresh', True):
@@ -1681,19 +1685,22 @@ def format_items(items, show_stats, tab_size, dir_sep: str):
             base_line = f"{indent}≡ {e.name}"
         display_len = len(base_line.expandtabs(tab_size))
         size_part, timestamp = format_stats(e, show_stats)
-        rendered.append((base_line, display_len, size_part, timestamp))
+        flags = ('H' if e.hidden else '') + ('E' if e.excluded else '')
+        if show_stats:
+            suffix = ''.join('  ' + part for part in (timestamp, flags) if part)
+        else:
+            suffix = COMPACT_TAGS[flags] if flags or e.name.endswith(RESERVED_TAILS) else ''
+        rendered.append((base_line, display_len, size_part, suffix))
         new_index.append(e.full_path)
     return rendered, new_index
 
 
 def render_items(items, name_width, size_width, show_stats):
     lines = []
-    for base_line, display_len, size_part, timestamp in items:
-        if show_stats and size_part:
+    for base_line, display_len, size_part, suffix in items:
+        if show_stats:
             padding = max(name_width - display_len + STATS_PADDING, STATS_PADDING)
             size_aligned = size_part.rjust(size_width)
-            stats_segment = size_aligned if not timestamp else f"{size_aligned}  {timestamp}"
-            lines.append(f"{base_line}{' ' * padding}{SEPARATOR}{stats_segment}")
-        else:
-            lines.append(base_line)
+            base_line += f"{' ' * padding}{SEPARATOR}{size_aligned}"
+        lines.append(base_line + suffix)
     return lines
