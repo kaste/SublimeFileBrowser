@@ -143,6 +143,8 @@
   "drag_text": false,
   "highlight_line": true,
   "margin": 0,
+  // Item lines use literal tabs for tree indentation and note padding.
+  "translate_tabs_to_spaces": false,
   "tab_size": 3,
   "rulers": [],
   "draw_unicode_white_space": "none",
