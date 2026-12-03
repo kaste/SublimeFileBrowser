@@ -85,7 +85,7 @@ class ListingSchemeTest(DeferrableViewTestCase):
             self.view.settings().set('color_scheme', source)
             self.view.assign_syntax('Packages/FileBrowser/dired.sublime-syntax')
             filename = name + schemes.EXTENSION
-            content = schemes.render(self.view, source, {'modified': '#fff'})
+            content = self.render(source, {'modified': '#fff'})
             schemes.synchronize(directory / 'generated', {filename: content})
 
             def fg(scope):
@@ -108,18 +108,25 @@ class ListingSchemeTest(DeferrableViewTestCase):
     def test_scope_override_samples_each_scheme_before_deriving_mark_colors(self):
         for name in ('Celeste', 'Mariana'):
             source = name + schemes.EXTENSION
-            content = schemes.render(self.view, source, {'file': 'scope(markup.changed)'})
+            content = self.render(source, {'file': {'foreground': 'scope(markup.changed)'},
+                                           'copied': {'background': 'scope(markup.changed)'}})
             rules = json.loads(content[len(schemes.HEADER):])['rules']
             expected = self.view.style_for_scope('markup.changed')['foreground']
             file, = (r for r in rules if r['name'] == 'FileBrowser: file')
             self.assertEqual(file['foreground'], expected)
             marked, = (r for r in rules if sublime.score_selector('dired.marked.file', r['scope']))
             self.assertEqual(marked['background'], expected)
+            copied, = (r for r in rules if r['name'] == 'FileBrowser: copied')
+            self.assertEqual(copied['background'], expected)
 
     def test_breakers_keeps_normal_text_but_styles_listing_tokens_and_regions(self):
         source = 'Breakers.sublime-color-scheme'
         with tempfile.TemporaryDirectory(dir=Path(sublime.packages_path()) / 'User') as tmp:
-            contents = schemes.render(self.view, source, {'file': '#427351', 'rename': '#a23b35'})
+            contents = self.render(source, {
+                'file': {'foreground': '#427351', 'background': '#fff', 'font_style': 'italic'},
+                'marked': {'foreground': 'background()', 'background': '#fff'},
+                'rename': '#a23b35',
+            })
             yellowish = self.view.style()['yellowish']
             schemes.synchronize(Path(tmp), {'Breakers' + schemes.EXTENSION: contents})
             self.view.assign_syntax('Packages/FileBrowser/dired.sublime-syntax')
@@ -131,16 +138,48 @@ class ListingSchemeTest(DeferrableViewTestCase):
             for text, expected in expected_colors:
                 scope = self.view.scope_name(self.view.find(text, 0, sublime.LITERAL).a)
                 self.assertEqual(style(scope)['foreground'], expected, scope)
+            name = style(self.view.scope_name(self.view.find('sample', 0).a))
+            self.assertEqual(name['background'], '#ffffff')
+            self.assertTrue(name['italic'])
+            marked = style('dired.marked.file')
+            self.assertEqual(marked['foreground'], self.view.style()['background'])
+            self.assertEqual(marked['background'], '#ffffff')
             self.assertNotEqual(style('text.plain')['foreground'], '#427351')
+
+    def test_sublime_evaluates_expressions_in_names_and_derived_region_colors(self):
+        with tempfile.TemporaryDirectory(dir=Path(sublime.packages_path()) / 'User') as tmp:
+            directory = Path(tmp)
+            filename = directory.name + schemes.EXTENSION
+            source = 'Packages/User/{}/{}'.format(directory.name, filename)
+            (directory / filename).write_text(json.dumps({
+                'variables': {'--greenish': '#00c800'},
+                'globals': {'background': '#000000', 'foreground': '#ffffff'},
+                'rules': [{'scope': 'test.sample', 'foreground': '#c8c8c8'}],
+            }))
+            yield lambda: source in sublime.find_resources(filename)
+            content = self.render(source, {
+                'file': 'color(scope(test.sample) blend(background() 50%))',
+                'directory': {'foreground': 'var(--greenish)'},
+            })
+            schemes.synchronize(directory / 'generated', {filename: content})
+
+            style = self.view.style_for_scope
+            yield lambda: style('dired.marked.file').get('background') == '#646464'
+            self.assertEqual(style('dired.cut.file')['foreground'], '#464646')
+            self.assertEqual(style('dired.marked.directory')['background'], '#00c800')
+            self.assertEqual(style('dired.cut.directory')['foreground'], '#008c00')
+
+    def render(self, source, overrides):
+        return schemes.render(self.view, source, [overrides])
 
 
 class SchemeFilesTest(unittest.TestCase):
-    def test_per_scheme_settings_win_over_shared_values(self):
+    def test_style_layers_run_from_shared_to_scheme_specific(self):
         overrides = {'*': {'file': '#aaa', 'modified': '#333'},
                      'One Dark (SL)': {'modified': '#f80'}}
-        expected = {'file': '#aaa', 'modified': '#f80'}
-        self.assertEqual(schemes.overrides_for(overrides, 'One Dark (SL)'), expected)
-        self.assertEqual(schemes.overrides_for(overrides, 'Breakers'), overrides['*'])
+        self.assertEqual(schemes.style_layers(overrides, 'One Dark (SL)'),
+                         [overrides['*'], overrides['One Dark (SL)']])
+        self.assertEqual(schemes.style_layers(overrides, 'Breakers'), [overrides['*']])
 
     def test_shared_previews_generate_once_and_survive_until_last_user_closes(self):
         syntax = 'Packages/FileBrowser/dired.sublime-syntax'

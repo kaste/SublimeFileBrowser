@@ -1,71 +1,93 @@
-"""Default color rules for the directory listing (not the Jump List or Help)."""
+"""Build fallback color scheme rules for directory listings."""
 from __future__ import annotations
 
 import re
 
 
-def listing_rules(palette, gutter, overrides, punctuation_base='text punctuation'):
-    """Build fallback rules. A real dired selector always beats a fallback."""
-    overrides = {
-        k: v
-        for k, v in overrides.items()
-        if isinstance(v, str)
-        and re.fullmatch(r'#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})', v)
-    }
+SCHEME_SAMPLE = re.compile(r'(?<![\w.-])(?:scope\(([^()]*)\)|background\(\))')
 
+
+def listing_rules(palette, gutter, layers, punctuation_base='text punctuation', *,
+                  name_inks=None, scope_foreground=None):
     paper, ink = palette['background'], palette['foreground']
     light = brightness(paper) > brightness(ink)
     green, blue = palette['greenish'], palette['bluish']
-
-    file = overrides.get('file', mix(green, ink, .6) if light else green)
-    folder = overrides.get('directory', mix(blue, ink, .6) if light else blue)
-    symbol = overrides.get('symbol', folder if light else mix(blue, palette['purplish'], .45))
-    copy = mix(symbol, ink if light else mix(folder, '#fff', .55), .4)
-
-    # add_regions uses the foreground as a fill if its background is identical
-    # to the view background. One RGB step gives us colored text without a tile.
-    surface = '#{:06x}'.format(int(paper[1:7], 16) ^ 1)
-
-    def rule(role, selector, fg, bg=None):
-        return {
-            'name': 'FileBrowser: ' + role,
-            'scope': selector,
-            'foreground': overrides.get(role, fg),
-            **({'background': bg} if bg else {}),
-        }
-
+    surface = adjacent_background(paper)
     rules = []
-    for kind, name, strength in [('file', file, .6), ('directory', folder, 2 / 3)]:
-        for role, token, color in [
-            (kind, 'dired', name),
-            (kind + '_stats', 'stats.dired', mix(name, paper, strength)),
-        ]:
-            target = 'text.dired string.name.{}.{}'.format(kind, token)
-            rules.append(rule(role, fallback('text string', target), color))
 
-        for state, fg, bg in [
-            ('marked', paper, name),
-            ('cut', mix(name, paper, .7), surface),
-        ]:
-            scope = 'dired.{}.{}'.format(state, kind)
-            rules.append(rule(state, fallback('dired', scope), fg, bg))
+    def rule(role, selector, foreground, region_background=None):
+        style = {'foreground': foreground}
+        if region_background is not None:
+            style['background'] = region_background
+        style.update(style_overrides(role, layers, paper, scope_foreground,
+                                     region=region_background is not None))
+        rules.append({'name': 'FileBrowser: ' + role, 'scope': selector, **style})
+        return style['foreground']
 
     def punctuation(token):
         return fallback(punctuation_base, 'text.dired punctuation.definition.' + token + '.dired')
 
+    names = {}
+    for kind, hue, strength in [('file', green, 60), ('directory', blue, 200 / 3)]:
+        target = 'text.dired string.name.' + kind
+        default_ink = mix(hue, ink, 60) if light else hue
+        fg = rule(kind, fallback('text string', target + '.dired'), default_ink)
+
+        # Derive stats and marks from the scheme's own name color if it has one.
+        entry = names[kind] = (name_inks or {}).get(kind, fg)
+        stats = fallback('text string', target + '.stats.dired')
+        rule(kind + '_stats', stats, mix(entry, paper, strength))
+        rule('marked', fallback('dired', 'dired.marked.' + kind), paper, entry)
+        rule('cut', fallback('dired', 'dired.cut.' + kind), mix(entry, paper, 70), surface)
+
+    folder = names['directory']
     symbols = map(punctuation, ('directory.symbol', 'file.symbol', 'directory.slash'))
-    rules.append(rule('symbol', ', '.join(symbols), symbol))
-    rules.append(rule('rename', punctuation('rename_mode'), palette['redish']))
-    rules.append(rule('copied', fallback('dired', 'dired.copied'), copy, surface))
+    symbol_ink = folder if light else mix(blue, palette['purplish'], 45)
+    symbol = rule('symbol', ', '.join(symbols), symbol_ink)
+    rule('rename', punctuation('rename_mode'), palette['redish'])
+
+    copied = mix(symbol, ink if light else mix(folder, '#fff', 55), 40)
+    rule('copied', fallback('dired', 'dired.copied'), copied, surface)
 
     for role, key, hue in [
         ('modified', 'line_diff_modified', 'yellowish'),
         ('untracked', 'line_diff_added', 'greenish'),
     ]:
         selector = fallback('item', 'item.{}.dired'.format(role))
-        rules.append(rule(role, selector, gutter.get(key) or palette[hue], surface))
-
+        rule(role, selector, gutter.get(key) or palette[hue], surface)
     return rules
+
+
+def style_overrides(role, layers, paper, scope_foreground, *, region):
+    properties = {}
+    for layer in layers:
+        style = layer.get(role)
+        if isinstance(style, str):  # Original foreground-only setting.
+            style = {'foreground': style}
+        if not isinstance(style, dict):
+            continue
+
+        for key in ('foreground', 'background', 'font_style'):
+            value = style.get(key)
+            if isinstance(value, str):
+                properties[key] = value.strip()
+
+    def sample(match):
+        return paper if match[1] is None else scope_foreground(match[1].strip())
+
+    for key in ('foreground', 'background'):
+        if key not in properties:
+            continue
+        if region and key == 'background' and properties[key] == 'background()':
+            properties[key] = adjacent_background(paper)
+        else:
+            properties[key] = SCHEME_SAMPLE.sub(sample, properties[key])
+    return properties
+
+
+def adjacent_background(paper):
+    # add_regions draws the foreground as a fill on the exact view background.
+    return paper[:5] + '{:02x}'.format(int(paper[5:7], 16) ^ 1) + paper[7:]
 
 
 def fallback(base, target):
@@ -75,18 +97,11 @@ def fallback(base, target):
     return '{} - ({} - {})'.format(base, base, target)
 
 
-def mix(first, second, weight):
-    return '#' + ''.join('{:02x}'.format(round(a * weight + b * (1 - weight)))
-                         for a, b in zip(rgb(first), rgb(second)))
+def mix(first, second, first_percent):
+    # Operands can themselves be color() or var() expressions from an override.
+    return 'color({} blend({} {:g}%))'.format(first, second, first_percent)
 
 
 def brightness(color):
-    r, g, b = rgb(color)
+    r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
     return .2126 * r + .7152 * g + .0722 * b
-
-
-def rgb(color):
-    digits = color[1:]
-    if len(digits) in (3, 4):
-        digits = ''.join(c * 2 for c in digits)
-    return tuple(int(digits[i:i + 2], 16) for i in (0, 2, 4))

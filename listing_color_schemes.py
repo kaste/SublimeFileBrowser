@@ -5,7 +5,6 @@ import json
 import os
 from pathlib import Path
 import plistlib
-import re
 import tempfile
 from xml.parsers.expat import ExpatError
 
@@ -104,7 +103,7 @@ def settings_changed():
         key: syntax.get(key, prefs.get(key))
         for key in ('color_scheme', 'light_color_scheme', 'dark_color_scheme')
     })
-    overrides = color_overrides()
+    overrides = syntax.get('dired_color_overrides')
     if overrides != _overrides:
         _ready.clear()
         _overrides = overrides
@@ -128,7 +127,8 @@ def ensure_schemes(sources):
     try:
         for name, source in missing.items():
             if has_base_scheme(name):
-                contents[name + EXTENSION] = render(probe, source, overrides_for(_overrides, name))
+                layers = style_layers(_overrides, name)
+                contents[name + EXTENSION] = render(probe, source, layers)
     finally:
         window.destroy_output_panel(PANEL)
 
@@ -153,7 +153,7 @@ def output_directory():
     return Path(sublime.packages_path()) / 'User' / 'FileBrowser'
 
 
-def render(probe, source, overrides):
+def render(probe, source, layers):
     probe.settings().set('color_scheme', source)
     # When the scheme supplies its own name colors, derive marks and cut
     # entries from those colors too. Ignore our own previously emitted rules.
@@ -173,20 +173,9 @@ def render(probe, source, overrides):
     if style('text.plain punctuation.definition') != style('text.plain punctuation'):
         punctuation += '.definition'
 
-    colors = {
-        key: resolve_color(probe, value)
-        for key, value in overrides.items()
-    }
-    rules = listing_rules(probe.style(), gutter_colors(source), {**colors, **inks}, punctuation)
+    rules = listing_rules(probe.style(), gutter_colors(source), layers, punctuation,
+                          name_inks=inks, scope_foreground=lambda scope: style(scope)['foreground'])
     return HEADER + json.dumps({'rules': rules}, indent=2) + '\n'
-
-
-def resolve_color(probe, value):
-    if isinstance(value, str):
-        match = re.fullmatch(r'scope\(\s*([\w.-]+(?:\s+[\w.-]+)*)\s*\)', value.strip())
-        if match:
-            return probe.style_for_scope(match[1])['foreground']
-    return value
 
 
 def listing_views():
@@ -220,18 +209,10 @@ def scheme_name(source):
     return None  # In particular, leave opt-in legacy hidden schemes alone.
 
 
-def color_overrides():
-    value = sublime.load_settings(LISTING_SETTINGS).get('dired_color_overrides')
-    return value if isinstance(value, dict) else {}
-
-
-def overrides_for(overrides, name):
-    return {
-        k: v
-        for key in ('*', name)
-        if isinstance(overrides.get(key), dict)
-        for k, v in overrides[key].items()
-    }
+def style_layers(overrides, name):
+    if not isinstance(overrides, dict):
+        return []
+    return [overrides[k] for k in ('*', name) if isinstance(overrides.get(k), dict)]
 
 
 def gutter_colors(source):

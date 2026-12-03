@@ -469,18 +469,33 @@ orange in just one scheme and leave Breakers following its gutter:
 ```json
 {
     "dired_color_overrides": {
-        "One Dark (SL)": { "modified": "#F09609" }
+        "*": { "directory": { "font_style": "bold" } },
+        "One Dark (SL)": { "modified": { "foreground": "#F09609" } }
     }
 }
 ```
 
 Use the scheme filename without its extension, or `"*"` for all schemes.
-A named setting wins over `"*"`. Both set foreground colors; for backgrounds
-or font styles, use a color scheme rule instead. Available keys are `file`,
-`directory`, `file_stats`, `directory_stats`, `symbol`, `rename`, `marked`,
-`copied`, `cut`, `modified` and `untracked`. Use a hex color such as `#f80`, or
-borrow a foreground from the active scheme: `"modified": "scope(markup.changed)"`.
-Sublime resolves the scope normally, using the default foreground if no rule matches.
+
+Available keys are `file`, `directory`, `file_stats`, `directory_stats`,
+`symbol`, `rename`, `marked`, `copied`, `cut`, `modified` and `untracked`. Use
+a hex color such as `#f80`, or borrow a foreground from the active scheme:
+`"modified": "scope(markup.changed)"`. Sublime resolves the scope normally,
+using the default foreground if no rule matches.
+
+Refer [package settings](dired.sublime-settings) but generally each
+`foreground`, `background` and `font_style` inherits independently: a named
+override wins over `"*"`, then the default. A string instead of a style object
+is shorthand for `foreground`.
+
+Both color fields accept Sublime color scheme values such as `#f80`,
+`var (--greenish)` or `color(scope(markup.changed) blend(background() 50%))`.
+FileBrowser substitutes the sampled scope foreground and editor background;
+Sublime evaluates the expression. Only when a region’s entire `background`
+value is `background()` does FileBrowser use the nearest distinct color, so
+Sublime draws the foreground as ink instead of a fill. E.g. to mark entries
+with editor background ink on white, use
+`"marked": {"foreground": "background ()", "background": "#fff"}`.
 
 FileBrowser generates `Packages/User/FileBrowser/<scheme>.sublime-color-scheme`
 for the schemes used by open dired views, including both schemes when using

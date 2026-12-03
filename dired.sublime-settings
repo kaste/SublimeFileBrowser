@@ -114,10 +114,17 @@
   //    `cut`,
   //    `modified` and
   //    `untracked`.
-  // Use hex colors
-  //    {"*": {"modified": "#ff8"}}.
-  // or borrow a foreground, e.g.
-  //    {"*": {"modified": "scope(markup.changed)"}}.
+  //
+  // Override individual properties for "*" or for a scheme filename without
+  // its extension. For example:
+  // {"*": {"marked": {"foreground": "background()", "background": "#fff"},
+  //        "directory": {"foreground": "var(--greenish)", "font_style": "bold"}}}
+  //
+  // Use Sublime colors, including color(scope(markup.changed) blend(background() 50%)).
+  //     scope(...) samples a foreground;
+  //     background() samples the editor background.
+  // Used alone as a region's background, background() is one RGB step off so
+  // Sublime draws the foreground as ink rather than a fill.
   "dired_color_overrides": {},
   // You can also just set any custom scheme here, eg:
   // "color_scheme": "Packages/FileBrowser/dired.hidden-tmTheme",
