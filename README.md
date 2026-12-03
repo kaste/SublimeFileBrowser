@@ -392,7 +392,9 @@ You can turn this off by setting `git_path` to `false`.  For `hg` you must opt-i
 is rarely used these days.  Just set `hg_path` to `hg` or an absolute path to its executable
 in case it's not on `PATH`.
 
-You can use `"vcs_color_blind": true` to get a different kind of highlighting.
+Set `"vcs_color_blind": true` to distinguish changes by shape instead of hue:
+modified files get a horizontal line under the icon, untracked files a
+vertical line to its left.
 
 See further below which scopes we use here.
 
@@ -445,23 +447,64 @@ Disabling auto-refresh disables this fallback too.
 
 ## Tweaking Look and Feel
 
-#### Important (color) scopes
+#### Listing colors
 
-We use a few special scopes for highlighting.  Typically your color scheme
-will not have them defined, and then they appear just black and white.  These
-scopes are `item.modified.dired` and `item.untracked.dired` for the (git/hg) file
-statuses.  `item.colorblind.dired` is used in "colorblind"-mode.
+The dired view uses your active color scheme, and roughly derives colors
+from `--greenish` and `--blueish` and `line_diff_modified/--yellowish`.
+Stats are a quieter version of the file or directory color. Marked items
+reverse their name color and background; cut items fade. And so on.
 
-Marked (`[m]ark/[u]nmark`) files are highlighted using `dired.marked`.
-Files queued in the internal clipboard are highlighted as well:
-- Copied items use the `dired.copied` scope.
-- Cut items use the `dired.cut` scope.
+You can customize these colors by editing you scheme and/or by using the
+dired settings.  Generally, scheme wins over settings.
 
-You can customize these colors in your active color scheme by adding rules
-for the scopes above (e.g., set a soft rosa background for `dired.copied`,
-and a slightly dimmer foreground for `dired.cut`).
+The syntax reveals the used scopes (`ctrl+alt+shift+p`).
+In addition to that we use `item.modified.dired`, `item.untracked.dired`,
+`dired.marked`, `dired.copied` and `dired.cut` for regions.  Colorblind mode
+uses `item.colorblind.dired` for both markers, in the scheme's text color by
+default.
 
-Customize your color scheme as usual for Sublime Text.
+**To customize without editing a scheme**, use
+`Packages/User/dired.sublime-settings`. For example, make modified entries
+orange in just one scheme and leave Breakers following its gutter:
+
+```json
+{
+    "dired_color_overrides": {
+        "*": { "directory": { "font_style": "bold" } },
+        "One Dark (SL)": { "modified": { "foreground": "#F09609" } }
+    }
+}
+```
+
+Use the scheme filename without its extension, or `"*"` for all schemes.
+
+Available keys are `file`, `directory`, `file_stats`, `directory_stats`,
+`symbol`, `rename`, `marked`, `copied`, `cut`, `modified`, `untracked` and
+`colorblind`. Use
+a hex color such as `#f80`, or borrow a foreground from the active scheme:
+`"modified": "scope(markup.changed)"`. Sublime resolves the scope normally,
+using the default foreground if no rule matches.
+
+Refer [package settings](dired.sublime-settings) but generally each
+`foreground`, `background` and `font_style` inherits independently: a named
+override wins over `"*"`, then the default. A string instead of a style object
+is shorthand for `foreground`.
+
+Both color fields accept Sublime color scheme values such as `#f80`,
+`var (--greenish)` or `color(scope(markup.changed) blend(background() 50%))`.
+FileBrowser substitutes the sampled scope foreground and editor background;
+Sublime evaluates the expression. Only when a region’s entire `background`
+value is `background()` does FileBrowser use the nearest distinct color, so
+Sublime draws the foreground as ink instead of a fill. E.g. to mark entries
+with editor background ink on white, use
+`"marked": {"foreground": "background ()", "background": "#fff"}`.
+
+FileBrowser generates `Packages/User/FileBrowser/<scheme>.sublime-color-scheme`
+for the schemes used by open dired views, including both schemes when using
+automatic light/dark switching. A handwritten file at the destination is left
+alone. Don't edit generated files. The Jump List uses your active
+scheme directly. To give it a different scheme, set `color_scheme` in
+`Packages/User/dired_jumplist.sublime-settings`. Help keeps its bundled scheme.
 
 #### Customizing UI Elements
 If you don't like `⠤` symbol and want to hide it (then you should use keyboard binding `backspace`

@@ -1,5 +1,8 @@
 {
-  "color_scheme": "Packages/FileBrowser/dired.hidden-tmTheme",
+  // The Jump List inherits the editor's color scheme.
+  // To use a different scheme, set it here, e.g.
+  // "color_scheme": "Packages/FileBrowser/dired.hidden-tmTheme",
+
   "line_numbers": false,
   "margin": 0,
   "word_wrap": false,

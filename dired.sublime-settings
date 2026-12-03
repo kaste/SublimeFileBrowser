@@ -57,6 +57,10 @@
   //     "hg_path": "%ProgramFiles%/TortoiseHg/hg.exe"
   "hg_path": false,
 
+  // To distinguish VCS states by shape, underline modified icons and draw a
+  // vertical line beside untracked icons. Both use the "colorblind" style.
+  // "vcs_color_blind": true,
+
   // true: the default, pressing Enter on a directory uses the current view.
   // false: a new view is created.
   "dired_reuse_view": true,
@@ -99,17 +103,39 @@
   // appropriate repository https://github.com/guillermooo/Vintageous/issues
   "__vi_external_disable": true,
 
-  // The rest of these settings are normal sublime settings to
-  // make FileBrowser views look more like a file browser than an editor
-  // This plugin does not change font and font size, but it's
-  // highly recommended to customize them in your user files.
-  // We ship a thTheme actually and you could turn it on here.
-  // However, your normal color-scheme should look okay and should fit
-  // your design.  Just note that you might want to add some scopes to
-  // it.  Namely: `dired.marked`, `dired.copied`, and `dired.cut` are
-  // use as highlightings and for sure not defined by default in your scheme.
-  // Also the vcs markers `item.modified.dired` and `item.untracked.dired`.
+  // FileBrower will augment your scheme.  Use "*" to customize all schemes, or
+  // the filename without its extension for just one. A matching dired scope
+  // in the scheme itself takes precedence.
+  // Available keys are
+  //    `file`,
+  //    `directory`,
+  //    `file_stats`,
+  //    `directory_stats`,
+  //    `symbol`,
+  //    `rename`,
+  //    `marked`,
+  //    `copied`,
+  //    `cut`,
+  //    `modified`,
+  //    `untracked` and
+  //    `colorblind`.
+  //
+  // Override individual properties for "*" or for a scheme filename without
+  // its extension. For example:
+  // {"*": {"marked": {"foreground": "background()", "background": "#fff"},
+  //        "directory": {"foreground": "var(--greenish)", "font_style": "bold"}}}
+  //
+  // Use Sublime colors, including color(scope(markup.changed) blend(background() 50%)).
+  //     scope(...) samples a foreground;
+  //     background() samples the editor background.
+  // Used alone as a region's background, background() is one RGB step off so
+  // Sublime draws the foreground as ink rather than a fill.
+  "dired_color_overrides": {},
+  // You can also just set any custom scheme here, eg:
   // "color_scheme": "Packages/FileBrowser/dired.hidden-tmTheme",
+
+  // The rest of these settings are normal view settings to
+  // make FileBrowser views look more like a file browser than an editor.
   "line_numbers": false,
   "word_wrap": false,
   "spell_check": false,

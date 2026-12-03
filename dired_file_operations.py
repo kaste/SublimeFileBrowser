@@ -504,7 +504,7 @@ class dired_clear(TextCommand):
         self.view.run_command('dired_clear_copy_cut_list')
 
 
-class dired_clear_copy_cut_list(TextCommand):
+class dired_clear_copy_cut_list(TextCommand, DiredBaseCommand):
     def run(self, edit, clear_system=True):
         sublime.load_settings('dired.sublime-settings').set('dired_to_move', [])
         sublime.load_settings('dired.sublime-settings').set('dired_to_copy', [])
@@ -512,8 +512,7 @@ class dired_clear_copy_cut_list(TextCommand):
         if NT and clear_system:
             clear_our_file_clipboard(sublime.set_timeout_async)
         # Also clear visual highlights for copied/cut items
-        self.view.erase_regions('copied')
-        self.view.erase_regions('cut')
+        self.refresh_clipboard_highlights(copied=[], cut=[])
         self.view.run_command('dired_rescan')
 
 
