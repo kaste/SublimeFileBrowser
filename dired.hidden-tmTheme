@@ -121,6 +121,30 @@
 
 		<dict>
 			<key>name</key>
+			<string>Hidden Entry</string>
+			<key>scope</key>
+			<string>dired.fileattr.hidden string.name</string>
+			<key>settings</key>
+			<dict>
+				<key>foreground</key>
+				<string>#53718e</string>
+			</dict>
+		</dict>
+
+		<dict>
+			<key>name</key>
+			<string>Excluded Entry</string>
+			<key>scope</key>
+			<string>dired.excluded string.name - dired.fileattr.hidden</string>
+			<key>settings</key>
+			<dict>
+				<key>foreground</key>
+				<string>#747d86</string>
+			</dict>
+		</dict>
+
+		<dict>
+			<key>name</key>
 			<string>Header</string>
 			<key>scope</key>
 			<string>header.dired</string>

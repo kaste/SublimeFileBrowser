@@ -48,6 +48,12 @@ def listing_rules(palette, gutter, layers, punctuation_base='text punctuation', 
         region('marked', 'dired.marked.' + kind, paper, entry)
         region('cut', 'dired.cut.' + kind, mix(entry, paper, 70), surface)
 
+    base = 'dired string.name'
+    hidden = fallback(base, 'text.dired dired.fileattr.hidden string.name')
+    excluded = fallback(base, 'text.dired dired.excluded string.name')
+    rule('hidden', hidden, mix(blue, ink, 55))
+    rule('excluded', excluded + ' - dired.fileattr.hidden', mix(ink, paper, 60))
+
     folder = names['directory']
     symbols = map(punctuation, ('directory.symbol', 'file.symbol', 'directory.slash'))
     symbol_ink = folder if light else mix(blue, palette['purplish'], 45)

@@ -107,6 +107,8 @@
   //    `directory`,
   //    `file_stats`,
   //    `directory_stats`,
+  //    `hidden`,
+  //    `excluded`,
   //    `symbol`,
   //    `rename`,
   //    `renamed`,

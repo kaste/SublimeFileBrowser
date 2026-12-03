@@ -116,6 +116,50 @@ class ListingSchemeTest(DeferrableViewTestCase):
             self.assertEqual(fg('item.untracked.dired'), '#ffeecc')
             self.assertEqual(self.view.style_for_scope('dired.marked.directory'), directory_mark)
 
+    def test_visibility_styles_names_and_stats_but_not_icons_or_slashes(self):
+        # The directory rules use One Dark's existing selectors; files exercise
+        # package fallbacks with the same H-over-E precedence.
+        with tempfile.TemporaryDirectory(dir=Path(sublime.packages_path()) / 'User') as tmp:
+            directory = Path(tmp)
+            name = directory.name + '_visibility'
+            source = 'Packages/User/{0}/{1}.tmTheme'.format(directory.name, name)
+            rules = [{'settings': {'foreground': '#dddddd', 'background': '#222222'}}]
+            for flag, color in [('dired.fileattr.hidden', '#66bbff'),
+                                ('dired.excluded', '#68717d')]:
+                scopes = [flag + ' string.name.directory' + suffix
+                          for suffix in ('.dired', '.stats.dired')]
+                if flag == 'dired.excluded':
+                    scopes = [s + ' - dired.fileattr.hidden' for s in scopes]
+                rules.append({'scope': ', '.join(scopes), 'settings': {'foreground': color}})
+            (directory / (name + '.tmTheme')).write_bytes(plistlib.dumps({'settings': rules}))
+            yield lambda: source in sublime.find_resources(name + '.tmTheme')
+            overrides = {'hidden': '#abcdef', 'excluded': '#123456'}
+            content = self.render(source, overrides)
+            schemes.synchronize(directory / 'generated', {name + schemes.EXTENSION: content})
+
+            self.view.assign_syntax(schemes.BROWSE_SYNTAX)
+            text = '\n'.join(label + '  \u200b42' + suffix
+                             for label in ('▸ folder/', '≡ sample.py')
+                             for suffix in ('', '  H', '  E', '  HE'))
+            self.view.run_command('append', {'characters': text})
+
+            def color(row, col):
+                scope = self.view.scope_name(self.view.text_point(row, col))
+                return self.view.style_for_scope(scope)['foreground']
+
+            yield lambda: color(5, 2) == '#abcdef'
+            for row, expected in [(1, '#66bbff'), (2, '#68717d'), (3, '#66bbff'),
+                                  (5, '#abcdef'), (6, '#123456'), (7, '#abcdef')]:
+                with self.subTest(row=row):
+                    baseline = 0 if row < 4 else 4
+                    self.assertEqual(color(row, 2), expected)
+                    self.assertEqual(color(row, 15), expected)  # stats
+                    self.assertEqual(color(row, 0), color(baseline, 0))
+                    if row < 4:
+                        self.assertEqual(color(row, 8), color(0, 8))  # slash
+                    else:
+                        self.assertEqual(color(row, 9), expected)  # extension
+
     def test_scope_override_samples_each_scheme_before_deriving_mark_colors(self):
         for name in ('Celeste', 'Mariana'):
             source = name + schemes.EXTENSION

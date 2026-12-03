@@ -42,7 +42,15 @@ It contains:
   `(4 files hidden - press H to show)`, when there is one.
 
 The index is the source of truth for visibility (e.g., "is this folder visible
-in this view?").
+in this view?"). Row decorations are never part of these paths.
+
+Stats rows carry `H`, `E`, `HE` or no flag after the last U+200B stats separator.
+Compact rows carry at most one generated codepoint at EOL: U+2061 for hidden,
+U+2062 for excluded, U+2063 for both. U+2060 is a neutral tag for an otherwise
+unflagged name that ends in any reserved codepoint (including U+2060). Only the
+final codepoint signals state; literal characters before it remain name text.
+Rename mode renders indexed names without either suffix. A directory’s trailing
+separator is optional when editing; the index still identifies it as a directory.
 
 ## `dired_expanded_paths`
 

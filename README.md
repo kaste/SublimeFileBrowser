@@ -211,8 +211,10 @@ Press <kbd>s</kbd> to summon "Find in Files…" panel — if you've marked some 
 ### Rename Mode
 The rename command puts the view into **rename mode**. The view is made editable so files can be
 renamed directly in the view using all of your SublimeText tools: multiple cursors, search and
-replace, etc. Edited names are outlined; a row that
-cannot be applied, e.g. an empty name, gets a red bar at the right edge.
+replace, etc. Edit just the names after the icons. You can keep or omit a directory’s
+trailing separator. Notes, stats and visibility tags are hidden. Keep one entry per line.
+Edited names are outlined; a row that cannot be applied, e.g. an empty name, gets a red
+bar at the right edge.
 
 After you are done with editing press <kbd>enter</kbd> to commit your changes or <kbd>escape</kbd>
 to cancel them.
@@ -361,6 +363,16 @@ says `<3 hidden>` instead of `<empty>`, and the listing itself ends with a line 
 hidden, like `__pycache__`, or go up from a folder that is hidden in its parent,
 FileBrowser turns <kbd>H</kbd> on for you.
 
+With stats on, the last column reads `H` for a platform-hidden item (a dot name on Unix,
+including macOS, the macOS hidden flag, or the Windows hidden attribute), `E` for an
+exclude-pattern match, or `HE` for both. Ordinary items have no flag. The hidden color
+wins when both apply; only the name and stats change color, not the icon or directory slash.
+
+With stats off, a flagged row ends in a single invisible character. A literal filename
+ending in one of the reserved characters gets a tag too, so it remains distinguishable.
+Copying whole lines as text includes these tags; FileBrowser’s file commands use the
+indexed paths instead.
+
 If your project folders overlap, FileBrowser keeps using the rules of the folder you’re
 browsing. Open a path directly, and it uses the innermost project folder that contains it.
 
@@ -484,11 +496,13 @@ orange in just one scheme and leave Breakers following its gutter:
 
 Use the scheme filename without its extension, or `"*"` for all schemes.
 
-Available keys are `file`, `directory`, `file_stats`, `directory_stats`,
-`symbol`, `rename`, `renamed`, `hint`, `marked`, `copied`, `cut`, `modified`,
-`untracked` and
-`colorblind`. Use
-a hex color such as `#f80`, or borrow a foreground from the active scheme:
+For example, use `"hidden": "#66BBFF99"` and `"excluded": "#68717D"` in a scheme’s
+overrides. In a color scheme itself, target `dired.fileattr.hidden string.name` and
+`dired.excluded string.name - dired.fileattr.hidden`.
+
+Available keys are `file`, `directory`, `file_stats`, `directory_stats`, `hidden`, `excluded`,
+`symbol`, `rename`, `renamed`, `hint`, `marked`, `copied`, `cut`, `modified`, `untracked` and
+`colorblind`. Use a hex color such as `#f80`, or borrow a foreground from the active scheme:
 `"modified": "scope(markup.changed)"`. Sublime resolves the scope normally,
 using the default foreground if no rule matches.
 
