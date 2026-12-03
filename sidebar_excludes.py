@@ -20,17 +20,23 @@ class SidebarExcludes:
         self.folders = _folder_settings(window)
         preferences = sublime.load_settings('Preferences.sublime-settings')
         self.folder_patterns = _patterns(preferences, 'folder_exclude_patterns')
+        self.file_patterns = _patterns(preferences, 'file_exclude_patterns')
 
     def for_directory(self, directory: str) -> Callable[[str, bool], bool]:
         directory = directory_key(os.path.abspath(directory))
         root = _listing_root(self.roots, directory, self.tree_path, self.preferred_root)
         folder = self.folders.get(root, {})
-        patterns = self.folder_patterns + _patterns(folder, 'folder_exclude_patterns')
-        folder_match = _compile_patterns(patterns, root)
+        folder_patterns = (
+            self.folder_patterns + _patterns(folder, 'folder_exclude_patterns')
+        )
+        file_patterns = self.file_patterns + _patterns(folder, 'file_exclude_patterns')
+        folder_match = _compile_patterns(folder_patterns, root, is_dir=True)
+        file_match = _compile_patterns(file_patterns, root, is_dir=False)
         prefix = _pattern_path(directory)
 
         def excludes(name: str, is_dir: bool) -> bool:
-            return bool(is_dir and folder_match.search(prefix + os.path.normcase(name)))
+            matcher = folder_match if is_dir else file_match
+            return bool(matcher.search(prefix + os.path.normcase(name)))
 
         return excludes
 
@@ -93,7 +99,7 @@ def _patterns(settings, key: str) -> tuple[str, ...]:
 
 
 @lru_cache(maxsize=256)
-def _compile_patterns(patterns: tuple[str, ...], root: str | None):
+def _compile_patterns(patterns: tuple[str, ...], root: str | None, *, is_dir: bool):
     alternatives = []
     for pattern in patterns:
         if os.name == 'nt':
@@ -106,13 +112,19 @@ def _compile_patterns(patterns: tuple[str, ...], root: str | None):
             prefix, body = r'\A/', pattern[1:]
         else:
             prefix, body = r'(?:\A|/)', pattern
+        if not body.strip('/'):
+            continue  # a bare / or // would hide everything
 
         # Unanchored path patterns match complete components anywhere in the
         # path. Anchored paths and bare names must end at the entry itself.
         suffix = r'\Z'
-        if pattern.endswith('/') or (not pattern.startswith('/') and '/' in pattern):
-            suffix = r'(?=/|\Z)' if body else ''
-        body = re.sub(r'\*+', '*', body.rstrip('/'))  # ** is just another spelling of *
+        if pattern.endswith('/'):
+            # Directory targets can contain a file but cannot be the file itself.
+            suffix = r'(?=/|\Z)' if is_dir else '/'
+        elif not pattern.startswith('/') and '/' in pattern:
+            suffix = r'(?=/|\Z)'
+        # ** is just another spelling of *
+        body = re.sub(r'\*+', '*', body.rstrip('/'))
         star = '.*' if '/' in pattern else '[^/]*'
         body = re.escape(body).replace(r'\*', star).replace(r'\?', '[^/]')
         alternatives.append(prefix + body + suffix)

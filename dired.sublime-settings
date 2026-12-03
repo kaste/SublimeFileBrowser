@@ -21,8 +21,8 @@
   "dired_show_system_files": false,
 
   // Additional file and directory name patterns (Python fnmatch), e.g. [".*", "*.pyc"].
-  // Sublime's folder_exclude_patterns from Preferences and the project folder
-  // apply separately when hidden items are off.
+  // Sublime's folder_exclude_patterns and file_exclude_patterns from Preferences
+  // and the project folder apply separately when hidden items are off.
   "dired_hidden_files_patterns": [],
 
   // Show full file stats (size, last modified date) by default

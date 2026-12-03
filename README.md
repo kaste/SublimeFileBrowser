@@ -356,7 +356,7 @@ When a jump point is opened in *Browse Mode* pressing <kbd>P</kbd> will also do 
 of the jump point.
 
 ### Hidden files
-FileBrowser respects Sublime’s `folder_exclude_patterns`.
+FileBrowser respects Sublime’s `folder_exclude_patterns` and `file_exclude_patterns`.
 Press <kbd>H</kbd> to show hidden and excluded items, or press it again to hide them.
 
 To show hidden items by default, set:

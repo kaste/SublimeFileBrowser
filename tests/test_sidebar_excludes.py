@@ -42,6 +42,62 @@ class SidebarExcludesTest(DeferrableTestCase):
         key = 'folder_exclude_patterns'
         yield from self.assert_sources_and_roots(key, directories=True)
 
+    def test_file_patterns_distinguish_components_anchors_and_directory_targets(self):
+        app = self.root / 'app'
+        app.mkdir()
+        yield from self.project({'path': str(app)})
+        self.patterns('file_exclude_patterns', [
+            '*.pyc', 'b[ae]r.py', 'unit?.log', 'mid/at', self.root.name + '/app/above.py',
+            './dot.py', '//anchor/x.py', self.absolute_pattern('app/abs.py'), '//exact/qend',
+            '//tree/qend/', 'part/leaf/', 'trfile.py/', '//star/*/e.py', '//dbl/**/e.py',
+            '//q/a?b', 'Case.py', 'data*.bin',
+        ])
+        hidden = [
+            'pkg/module.pyc', 'b[ae]r.py', 'unit3.log', 'n/mid/at/in.py', 'other/mid/at',
+            'above.py', 'anchor/x.py', 'abs.py', 'tree/qend/in.py', 'n/part/leaf/in.py',
+            'star/a/e.py', 'star/a/b/e.py', 'dbl/a/e.py', 'dbl/a/b/e.py', 'q/axb', 'Case.py',
+            'data-2025.bin',
+        ]
+        visible = [
+            'pkg/module.py', 'dir.pyc/in.py', 'bar.py', 'unit34.log', 'xmid/at/in.py',
+            'mid/at_extra/in.py', 'n/above.py', 'dot.py', 'n/anchor/x.py', 'n/abs.py',
+            'exact/qend/in.py', 'n/tree/qend/in.py', 'part/leaf', 'trfile.py', 'star/e.py',
+            'dbl/e.py', 'q/a/b', 'data/keep.bin',
+        ]
+        if sublime.platform() == 'linux':
+            visible.append('case.py')
+        for path in hidden + visible:
+            (app / path).parent.mkdir(parents=True, exist_ok=True)
+            (app / path).touch()
+        rows = self.walk(app)
+        for path in hidden:
+            self.assertNotIn(path, rows)
+        for path in visible + ['dir.pyc', 'other/mid', 'tree/qend', 'n/part/leaf']:
+            self.assertIn(path, rows)
+
+    def test_file_sources_context_and_relative_project_paths(self):
+        yield from self.assert_sources_and_roots('file_exclude_patterns', directories=False)
+
+    def test_hidden_toggle_restores_excluded_files_and_folders_to_the_index(self):
+        self.patterns('file_exclude_patterns', ['*.pyc'])
+        self.patterns('folder_exclude_patterns', ['build'])
+        for directory in ['build', 'cache.pyc']:
+            (self.root / directory).mkdir()
+        for file in ['cache.pyc/build', 'cache.pyc/drop.pyc', 'drop.pyc', 'keep.py']:
+            (self.root / file).touch()
+        retarget_dired_view(self.view, str(self.root), goto='cache.pyc' + os.sep + 'build')
+
+        def indexed():
+            return {Path(row).relative_to(self.root).as_posix() for row in
+                    self.settings.get('dired_index') if os.path.isabs(row)}
+
+        visible = {'keep.py', 'cache.pyc', 'cache.pyc/build'}
+        self.assertEqual(indexed(), visible)
+        self.view.run_command('dired_toggle_hidden_files')
+        self.assertEqual(indexed(), visible | {'build', 'drop.pyc', 'cache.pyc/drop.pyc'})
+        self.view.run_command('dired_toggle_hidden_files')
+        self.assertEqual(indexed(), visible)
+
     def test_entering_a_nested_row_keeps_the_outer_tree_rules(self):
         inner = self.root / 'inner'
         for name in ['private', 'public']:
@@ -135,8 +191,11 @@ class SidebarExcludesTest(DeferrableTestCase):
         data = {'folders': folders, 'settings': {key: ['project-setting']}}
         self.window.set_project_data(data)
         yield lambda: self.settings.get(key) == ['project-setting'] and len(self.window.folders()) == 3
+        expected = names - {'global', 'sibling', 'anchored'}
+        self.assertEqual(set(self.command.list_directory(str(sibling / 'src'))[0]), expected)
         self.patterns(key, ['syntax'], 'dired.sublime-settings')
         yield lambda: self.settings.get(key) == ['syntax']
+        self.assertEqual(set(self.command.list_directory(str(sibling / 'src'))[0]), expected)
         self.settings.set(key, ['view'])
 
         # project_data preserves relative paths; window.folders returns absolute roots.
