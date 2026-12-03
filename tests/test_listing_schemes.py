@@ -160,6 +160,21 @@ class ListingSchemeTest(DeferrableViewTestCase):
                     else:
                         self.assertEqual(color(row, 9), expected)  # extension
 
+    def test_bundled_browse_scheme_styles_visibility(self):
+        source = 'Packages/FileBrowser/dired.hidden-tmTheme'
+        self.view.assign_syntax(schemes.COMPACT_SYNTAX)
+        self.view.settings().set('color_scheme', source)
+        self.view.run_command('append', {'characters': '≡ sample.py\u2063\n▸ folder/\u2062'})
+
+        def color(row, col):
+            scope = self.view.scope_name(self.view.text_point(row, col))
+            return self.view.style_for_scope(scope)['foreground']
+
+        self.assertEqual(color(0, 2), '#53718e')
+        self.assertEqual(color(0, 9), '#53718e')
+        self.assertEqual(color(1, 2), '#747d86')
+        self.assertNotEqual(color(1, 8), '#747d86')
+
     def test_scope_override_samples_each_scheme_before_deriving_mark_colors(self):
         for name in ('Celeste', 'Mariana'):
             source = name + schemes.EXTENSION

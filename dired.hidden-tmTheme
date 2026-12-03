@@ -123,7 +123,7 @@
 			<key>name</key>
 			<string>Hidden Entry</string>
 			<key>scope</key>
-			<string>dired.fileattr.hidden string.name</string>
+			<string>dired.fileattr.hidden string.name, dired.fileattr.hidden string.name.file.extension.dired</string>
 			<key>settings</key>
 			<dict>
 				<key>foreground</key>
@@ -135,7 +135,7 @@
 			<key>name</key>
 			<string>Excluded Entry</string>
 			<key>scope</key>
-			<string>dired.excluded string.name - dired.fileattr.hidden</string>
+			<string>dired.excluded string.name - dired.fileattr.hidden, dired.excluded string.name.file.extension.dired - dired.fileattr.hidden</string>
 			<key>settings</key>
 			<dict>
 				<key>foreground</key>
@@ -221,7 +221,7 @@
 			</dict>
 		</dict>
 
-		<!-- HELP ----------------------------- -->
+		<!-- Help -->
 		<dict>
 			<key>name</key>
 			<string>Help: Table Name</string>
@@ -311,7 +311,7 @@
 				<string>#000000</string>
 			</dict>
 		</dict>
-		<!-- /HELP ---------------------------- -->
+		<!-- End help -->
 
 		<dict>
 			<key>name</key>
