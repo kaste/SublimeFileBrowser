@@ -53,6 +53,7 @@ class DiredRenameTest(DeferrableViewTestCase):
             self.assertEqual(self.line(index.index(expanded[0])), '▾ folder.name' + os.sep)
             self.assertEqual(self.line(index.index(expanded[1])), '	▾ empty' + os.sep)
             self.assertIn('[RENAME MODE]', self.line(1))
+            self.assertIn('Discard changes', self.view.get_status('__FileBrowser__'))
             self.assertTrue(self.view.match_selector(self.view.text_point(row, 0) + 10,
                                                      'string.name.file.dired'))
             self.assertEqual(settings.get('dired_show_stats'), stats)

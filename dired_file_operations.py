@@ -192,7 +192,7 @@ class dired_rename(TextCommand, DiredBaseCommand):
             "[enter: Apply changes, escape: Discard changes]"
             + (
                 ' ¡¡¡DO NOT RENAME DISKS!!! you can rename their children though'
-                if path == 'ThisPC\\' else ''
+                if not root else ''
             )
         )
 
