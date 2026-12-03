@@ -6,7 +6,6 @@
 
 import os
 import shutil
-import tempfile
 import itertools
 import threading
 from os.path import basename, dirname, isdir, isfile, exists, join
@@ -18,6 +17,7 @@ from sublime_plugin import TextCommand
 from .common import (
     DiredBaseCommand, display_path_separator, relative_path, emit_event,
     NT, PARENT_SYM, RENAME_SYNTAX)
+from .lib.rename import plan_renames, rename_no_replace
 from . import prompt
 from .busy_spinner import busy_indicator
 
@@ -234,7 +234,8 @@ class dired_rename_commit(TextCommand, DiredBaseCommand):
             drive_root = not basename(entry.rstrip(os.sep))
             if drive_root and name != entry.rstrip(os.sep):
                 return sublime.error_message('You cannot rename a disk')
-            if name in ('', '.', '..') or (not drive_root and basename(name) != name):
+            if (name in ('', '.', '..') or '\0' in name
+                    or not drive_root and basename(name) != name):
                 return sublime.error_message('Enter a single file or directory name')
             old = before[len(after)].rstrip(os.sep)
             new = name if drive_root else join(dirname(old), name)
@@ -247,90 +248,34 @@ class dired_rename_commit(TextCommand, DiredBaseCommand):
                     expanded[old] = join(expanded.get(parent, parent), name)
             after.append(new)
 
-        if len(set(after)) != len(after):
-            return self.report_conflicts(before, after)
+        root = self.get_path()
+        try:
+            moves = plan_renames(root, before, after)
+        except (ValueError, OSError) as error:
+            return sublime.error_message(f'FileBrowser Rename: {error}')
 
-        self.apply_renames(before, after)
+        to_expand = [join(root, directory) + os.sep for directory in expanded.values()]
+        for count, (source, target) in enumerate(moves):
+            try:
+                rename_no_replace(source, target)
+            except OSError as error:
+                message = f'Could not rename {source} → {target}:\n{error}'
+                if not count:
+                    return sublime.error_message(message)
+                sublime.error_message(
+                    f'{message}\n\nStopped after {count} completed moves. '
+                    'Review the console for their paths before continuing.')
+                to_expand = []
+                break
+            print(f'FileBrowser rename: {source} → {target}')
+            retarget(source, target, self.view.window())
 
+        if not moves:
+            sublime.status_message('Exit rename mode, no changes')
         self.view.settings().erase('rename')
         self.view.settings().set('dired_rename_mode', False)
         emit_event('watch_view', self.view.id())
-        root = self.get_path()
-        to_expand = [join(root, directory) + os.sep for directory in expanded.values()]
         self.view.run_command('dired_rescan', {'to_expand': to_expand})
-
-    def report_conflicts(self, before, after):
-        '''
-        before  list of all filenames before enter rename mode
-        after   list of all filenames upon commit rename
-
-        Warn about conflicts and print original (before) and conflicting (after) names for
-        each item which cause conflict.
-        '''
-        sublime.error_message('There are duplicate filenames (see details in console)')
-        self.view.window().run_command("show_panel", {"panel": "console"})
-        print(
-            *(
-                '\n   Original name: {0}\nConflicting name: {1}'.format(b, a)
-                for (b, a) in zip(before, after) if b != a and a in before
-            ),
-            sep='\n',
-            end='\n\n'
-        )
-        print('You can either resolve conflicts and apply changes or cancel renaming.\n')
-
-    def apply_renames(self, before, after):
-        '''args are the same as in self.report_conflicts
-        If before and after differ, try to do actual rename for each pair
-        Take into account directory symlinks on Unix-like OSes (they cannot be just renamed)
-        In case of error, show message and exit skipping remain pairs
-        '''
-        # reverse order to allow renaming child and parent at the same time (tree view)
-        diffs = list(reversed([(b, a) for (b, a) in zip(before, after) if b != a]))
-        if not diffs:
-            return sublime.status_message('Exit rename mode, no changes')
-
-        path = self.path
-        existing = set(before)
-        window = self.view.window()
-
-        while diffs:
-            b, a = diffs.pop(0)
-
-            if a in existing:
-                # There is already a file with this name.  Give it a temporary name (in
-                # case of cycles like "x->z and z->x") and put it back on the list.
-                tmp = tempfile.NamedTemporaryFile(delete=False, dir=path).name
-                os.unlink(tmp)
-                diffs.append((tmp, a))
-                a = tmp
-
-            print('FileBrowser rename: {0} → {1}'.format(b, a))
-            orig = join(path, b)
-            if orig[-1] == '/' and os.path.islink(orig[:-1]):
-                # last slash shall be omitted; file has no last slash,
-                # thus it False and symlink to file shall be os.rename'd
-                dest = os.readlink(orig[:-1])
-                os.unlink(orig[:-1])
-                os.symlink(dest, join(path, a)[:-1])
-            else:
-                try:
-                    os.rename(orig, join(path, a))
-                except OSError:
-                    msg = (
-                        'FileBrowser:\n\nError is occurred during renaming.\n'
-                        'Please, fix it and apply changes or cancel renaming.\n\n'
-                        '\t {0} → {1}\n\n'
-                        'Don’t rename\n'
-                        '  • non-existed file (cancel renaming to refresh)\n'
-                        '  • file if you’re not owner'
-                        '  • disk letter on Windows\n'.format(b, a)
-                    )
-                    sublime.error_message(msg)
-                    return
-            retarget(orig, join(path, a), window)
-            existing.remove(b)
-            existing.add(a)
 
 
 def retarget(a, b, window=None):
