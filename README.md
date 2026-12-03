@@ -359,6 +359,9 @@ of the jump point.
 FileBrowser respects Sublime’s `folder_exclude_patterns` and `file_exclude_patterns`.
 Press <kbd>H</kbd> to show hidden and excluded items, or press it again to hide them.
 
+If your project folders overlap, FileBrowser keeps using the rules of the folder you’re
+browsing. Open a path directly, and it uses the innermost project folder that contains it.
+
 To show hidden items by default, set:
 
 ```json

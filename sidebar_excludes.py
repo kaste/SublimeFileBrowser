@@ -4,7 +4,7 @@ from __future__ import annotations
 from functools import lru_cache
 import os
 import re
-from typing import Callable
+from typing import Callable, Iterable
 
 import sublime
 
@@ -43,11 +43,30 @@ class SidebarExcludes:
 
 def project_root_for_path(view: sublime.View, path: str) -> str | None:
     """Carry a selected row's tree context into directory navigation."""
-    return _listing_root(_roots(view.window()), directory_key(path), view.settings().get('dired_path'),
-                         view.settings().get('dired_project_root'))
+    settings = view.settings()
+    return resolve_project_root(
+        view.window(),
+        path,
+        tree_path=settings.get('dired_path'),
+        preferred_root=settings.get('dired_project_root'),
+    )
 
 
-def _listing_root(roots: list[str], directory: str, tree_path: str | None,
+def resolve_project_root(
+    window: sublime.Window | None,
+    path: str,
+    *,
+    tree_path: str | None = None,
+    preferred_root: str | None = None,
+) -> str | None:
+    """Resolve a navigation destination, keeping the declared folder's spelling."""
+    roots = _roots(window)
+    preferred_key = directory_key(preferred_root) if preferred_root else None
+    key = _listing_root(roots, directory_key(path), tree_path, preferred_key)
+    return roots[key] if key else None
+
+
+def _listing_root(roots: Iterable[str], directory: str, tree_path: str | None,
                   preferred_root: str | None) -> str | None:
     candidates = [r for r in roots if directory.startswith(r)]
     if not candidates:
@@ -65,8 +84,8 @@ def _listing_root(roots: list[str], directory: str, tree_path: str | None,
     return max(candidates, key=len)
 
 
-def _roots(window: sublime.Window | None) -> list[str]:
-    return [directory_key(root) for root in window.folders()] if window else []
+def _roots(window: sublime.Window | None) -> dict[str, str]:
+    return {directory_key(root): root for root in window.folders()} if window else {}
 
 
 def _folder_settings(window: sublime.Window | None) -> dict[str, dict]:

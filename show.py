@@ -2,7 +2,7 @@ from __future__ import annotations
 import os
 import sublime
 
-from .sidebar_excludes import directory_key, project_root_for_path
+from .sidebar_excludes import directory_key, project_root_for_path, resolve_project_root
 from .common import first, set_proper_scheme, calc_width, get_group, history_push
 SYNTAX_EXTENSION = '.sublime-syntax'
 
@@ -128,20 +128,20 @@ def show(
         path += os.sep
 
     view = reuse_view or get_or_create_dired_view(window, ignore_existing, path, single_pane)
+    target_root = resolve_project_root(window, path, preferred_root=project_root)
     old_path = view.settings().get('dired_path')
-    if record_history and old_path and old_path != path:
+    if record_history and old_path and (
+        old_path != path or project_root_for_path(view, old_path) != target_root
+    ):
         history_push(view)
     if other_group:
         adjust_window_layout_for_dired(window, view, other_group)
 
-    if single_pane:
-        current_root = view.settings().get("dired_path")
-        if current_root and path.startswith(current_root):
-            current_index = view.settings().get("dired_index")
-            same_tree = not project_root or directory_key(project_root) == project_root_for_path(view, path)
-            if path in current_index and same_tree:
-                project_root = view.settings().get('dired_project_root')
-                path, goto = current_root, os.path.join(path, goto)
+    if single_pane and old_path and path.startswith(old_path):
+        current_index = view.settings().get('dired_index', [])
+        if path in current_index and project_root_for_path(view, path) == target_root:
+            project_root = view.settings().get('dired_project_root')
+            path, goto = old_path, os.path.join(path, goto)
 
     retarget_dired_view(
         view, path, goto=goto, expanded=expanded, project_root=project_root

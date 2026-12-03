@@ -14,7 +14,7 @@ from .common import (
     DiredBaseCommand, ListingItem, calc_width, display_path, emit_event, get_group, hijack_window,
     history_replace, set_proper_scheme, NT, PARENT_SYM, active_filter_query, filter_entries,
     listings, sync_view_watches, filter_snapshots, path_error, is_windows_directory_link)
-from .sidebar_excludes import project_root_for_path
+from .sidebar_excludes import project_root_for_path, resolve_project_root
 from . import prompt
 from .show import show, create_dired_view, retarget_dired_view
 from .jumping import jump_names
@@ -100,7 +100,7 @@ class dired(WindowCommand):
                 path, goto = self._fallback_path(), ''
 
             elif project:
-                path = self._best_root_for_fpath(fpath)
+                path = resolve_project_root(self.window, dirname(fpath))
                 if path:
                     goto = os.path.relpath(fpath, path)
                 else:
@@ -113,7 +113,6 @@ class dired(WindowCommand):
                 self.window,
                 path,
                 goto=goto,
-                project_root=path if project and path in self.window.folders() else None,
                 single_pane=single_pane,
                 other_group=other_group,
                 record_history=True,
@@ -167,13 +166,6 @@ class dired(WindowCommand):
         if folders := self.window.folders():
             return folders[0]
         return os.path.expanduser('~')
-
-    def _best_root_for_fpath(self, fpath):
-        folders = self.window.folders()
-        for f in folders:
-            # e.g. ['/a', '/aa'], to open '/aa/f' we need '/aa/'
-            if fpath.startswith(''.join([f, os.sep])):
-                return f
 
     def _show_folder(self, index, folders, single_pane, other_group):
         if index != -1:
@@ -624,6 +616,7 @@ class dired_preview(dired_select):
             if not target_path:
                 return
 
+            project_root = project_root_for_path(self.view, target_path)
             dired_view = self.view
             will_create_preview_group = window.num_groups() == 1
             group = self._other_group(window, window.active_group())
@@ -640,6 +633,7 @@ class dired_preview(dired_select):
             if (
                 preview_view
                 and preview_view.settings().get('dired_path') == target_path
+                and project_root_for_path(preview_view, target_path) == project_root
                 and preview_view.score_selector(0, "text.dired") > 0
             ):
                 window.focus_view(preview_view)
@@ -671,7 +665,7 @@ class dired_preview(dired_select):
                 "dired_close_empty_preview_pane", close_empty_preview_group)
 
             # Initialize/reuse as dired view rooted at target_path
-            retarget_dired_view(preview_view, target_path, project_root=project_root_for_path(self.view, target_path))
+            retarget_dired_view(preview_view, target_path, project_root=project_root)
 
             when_loaded(preview_view, lambda: window.focus_view(dired_view))
             return
@@ -1279,7 +1273,8 @@ class dired_goto(TextCommand, DiredBaseCommand):
         prompt.start('Goto:', self.view.window(), self.path, self.goto)
 
     def goto(self, path):
-        show(self.view.window(), path, reuse_view=self.view, record_history=True)
+        show(self.view.window(), path, reuse_view=self.view, record_history=True,
+             project_root=project_root_for_path(self.view, path))
 
 
 # MARKING ###########################################################

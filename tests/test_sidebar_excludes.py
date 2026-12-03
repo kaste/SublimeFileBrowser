@@ -121,9 +121,86 @@ class SidebarExcludesTest(DeferrableTestCase):
         self.assertEqual(dired_complete(panel).get_completions(str(inner), ''), (['public'], False))
         self.window.run_command('hide_panel', {'cancel': True})
 
+        before_goto = self.settings.get('dired_index')
+        with patch.object(sublime.Window, 'show_input_panel', wraps=self.window.show_input_panel) as prompt:
+            self.view.run_command('dired_goto')
+        _, value, submit, _, _ = prompt.call_args.args
+        self.assertEqual(value, str(inner) + os.sep)
+        self.window.run_command('hide_panel', {'cancel': True})
+        submit(value)
+        self.assertEqual(self.settings.get('dired_index'), before_goto)
+
         retarget_dired_view(self.view, str(inner))
         self.assertIn(private, self.settings.get('dired_index'))
         self.assertNotIn(public, self.settings.get('dired_index'))
+
+    def test_editor_sidebar_uses_inner_root_in_either_declaration_order(self):
+        outer, inner = self.nested_folders()
+        editor = self.window.open_file(str(self.inner / 'main.py'))
+        yield lambda: not editor.is_loading()
+        for folders in [(outer, inner), (inner, outer)]:
+            yield from self.project(*folders)
+            yield lambda: self.window.folders() == [f['path'] for f in folders]
+            self.window.focus_view(editor)
+            self.window.run_command('dired', {'immediate': True, 'single_pane': True,
+                                              'project': True, 'other_group': 'left'})
+            listing = self.window.active_view()
+            with self.subTest(folders=folders):
+                self.assert_inner_listing(listing)
+
+    def test_direct_single_pane_open_matches_a_fresh_open(self):
+        yield from self.project(*self.nested_folders())
+        editor = self.window.open_file(str(self.inner / 'main.py'))
+        yield lambda: not editor.is_loading()
+        self.view.close()
+        args = {'immediate': True, 'single_pane': True}
+        self.window.run_command('dired', args)
+        listing = self.window.active_view()
+        self.assert_inner_listing(listing)
+        fresh_index = listing.settings().get('dired_index')
+
+        retarget_dired_view(listing, str(self.root), goto=os.path.join('inner', 'main.py'))
+        self.assertIn(str(self.inner / 'outer-only.py'), listing.settings().get('dired_index'))
+        self.window.focus_view(editor)
+        self.window.run_command('dired', args)
+        self.assertEqual(self.window.active_view(), listing)
+        self.assertEqual(listing.settings().get('dired_index'), fresh_index)
+
+    def test_choosing_same_directory_as_project_root_records_history(self):
+        yield from self.project(*self.nested_folders())
+        retarget_dired_view(self.view, str(self.root), goto='inner')
+        self.view.run_command('dired_select')
+        self.assertEqual(self.settings.get('dired_path'), str(self.inner) + os.sep)
+        before_choice = self.settings.get('dired_index')
+        with patch.object(sublime.Window, 'show_quick_panel') as panel:
+            self.window.run_command('dired', {'project': True, 'single_pane': True})
+        choose_folder = panel.call_args.args[1]
+        choose_folder(self.window.folders().index(str(self.inner)))
+        self.assert_inner_listing(self.view)
+
+        self.view.run_command('dired_history_back')
+        self.assertEqual(self.settings.get('dired_index'), before_choice)
+        self.view.run_command('dired_history_forward')
+        self.assert_inner_listing(self.view)
+
+    def test_same_directory_preview_toggles_only_in_the_same_tree(self):
+        yield from self.project(*self.nested_folders())
+        sub = self.inner / 'sub'
+        sub.mkdir()
+        for name in ['outer-only.py', 'inner-only.py']:
+            (sub / name).touch()
+        retarget_dired_view(self.view, str(self.root), goto=os.path.join('inner', 'sub'))
+        self.view.run_command('dired_preview')
+        preview, = (v for v in self.window.views() if v.settings().get('dired_preview_container'))
+        self.assertIn(str(sub / 'outer-only.py'), preview.settings().get('dired_index'))
+
+        retarget_dired_view(self.view, str(self.inner), goto='sub')
+        self.view.run_command('dired_preview')
+        self.assertIn(preview, self.window.views())
+        self.assertIn(str(sub / 'inner-only.py'), preview.settings().get('dired_index'))
+        self.assertNotIn(str(sub / 'outer-only.py'), preview.settings().get('dired_index'))
+        self.view.run_command('dired_preview')
+        self.assertNotIn(preview, self.window.views())
 
     def test_hidden_toggle_keeps_listing_index_and_completion_consistent(self):
         self.patterns('folder_exclude_patterns', ['.Trash-*', '//src/generated'])
@@ -175,6 +252,21 @@ class SidebarExcludesTest(DeferrableTestCase):
         self.settings.set('binary_file_patterns', [])
         self.command = DiredBaseCommand()
         self.command.view = self.view
+
+    def nested_folders(self):
+        self.inner = self.root / 'inner'
+        self.inner.mkdir()
+        for name in ['main.py', 'outer-only.py', 'inner-only.py']:
+            (self.inner / name).touch()
+        return [
+            {'path': str(self.root), 'file_exclude_patterns': ['inner-only.py']},
+            {'path': str(self.inner), 'file_exclude_patterns': ['outer-only.py']},
+        ]
+
+    def assert_inner_listing(self, view):
+        self.assertEqual(view.settings().get('dired_path'), str(self.inner) + os.sep)
+        self.assertIn(str(self.inner / 'inner-only.py'), view.settings().get('dired_index'))
+        self.assertNotIn(str(self.inner / 'outer-only.py'), view.settings().get('dired_index'))
 
     def assert_sources_and_roots(self, key, *, directories):
         outer, inner = self.root / 'app', self.root / 'app/nested'
