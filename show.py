@@ -2,6 +2,7 @@ from __future__ import annotations
 import os
 import sublime
 
+from .sidebar_excludes import directory_key, project_root_for_path
 from .common import first, set_proper_scheme, calc_width, get_group, history_push
 SYNTAX_EXTENSION = '.sublime-syntax'
 
@@ -24,6 +25,7 @@ def retarget_dired_view(
     *,
     goto: str = '',
     expanded=None,
+    project_root: str | None = None,
 ) -> None:
     """Reuse an existing dired view for a new root path.
 
@@ -36,6 +38,10 @@ def retarget_dired_view(
     old_path = view.settings().get('dired_path', '')
     reset_sels = path != old_path
 
+    if project_root:
+        view.settings().set('dired_project_root', directory_key(project_root))
+    else:
+        view.settings().erase('dired_project_root')
     view.settings().set('dired_path', path)
     view.settings().set('dired_rename_mode', False)
     if expanded is not None:
@@ -96,6 +102,7 @@ def show(
     goto: str = '',
     other_group: str = '',
     expanded=None,
+    project_root: str | None = None,
     record_history: bool = False,
 ):
     """
@@ -131,9 +138,13 @@ def show(
         current_root = view.settings().get("dired_path")
         if current_root and path.startswith(current_root):
             current_index = view.settings().get("dired_index")
-            if path in current_index:
+            same_tree = not project_root or directory_key(project_root) == project_root_for_path(view, path)
+            if path in current_index and same_tree:
+                project_root = view.settings().get('dired_project_root')
                 path, goto = current_root, os.path.join(path, goto)
 
-    retarget_dired_view(view, path, goto=goto, expanded=expanded)
+    retarget_dired_view(
+        view, path, goto=goto, expanded=expanded, project_root=project_root
+    )
     window.focus_view(view)
     return view

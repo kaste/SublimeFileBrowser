@@ -14,6 +14,7 @@ from .common import (
     DiredBaseCommand, ListingItem, calc_width, display_path, emit_event, get_group, hijack_window,
     history_replace, set_proper_scheme, NT, PARENT_SYM, active_filter_query, filter_entries,
     listings, sync_view_watches, filter_snapshots, path_error, is_windows_directory_link)
+from .sidebar_excludes import project_root_for_path
 from . import prompt
 from .show import show, create_dired_view, retarget_dired_view
 from .jumping import jump_names
@@ -112,6 +113,7 @@ class dired(WindowCommand):
                 self.window,
                 path,
                 goto=goto,
+                project_root=path if project and path in self.window.folders() else None,
                 single_pane=single_pane,
                 other_group=other_group,
                 record_history=True,
@@ -179,6 +181,7 @@ class dired(WindowCommand):
             view = show(
                 self.window,
                 path,
+                project_root=path if path in self.window.folders() else None,
                 single_pane=single_pane,
                 other_group=other_group,
                 record_history=True,
@@ -555,6 +558,7 @@ class dired_select(TextCommand, DiredBaseCommand):
                 fqn,
                 reuse_view=self.view,
                 goto=remembered_child,
+                project_root=project_root_for_path(self.view, fqn),
                 record_history=True,
             )
             return True
@@ -565,7 +569,8 @@ class dired_select(TextCommand, DiredBaseCommand):
 
     def open_item(self, fqn, window, new_view) -> sublime.View | None:
         if isdir(fqn):
-            show(window, fqn, ignore_existing=new_view, record_history=True)
+            show(window, fqn, ignore_existing=new_view, record_history=True,
+                 project_root=project_root_for_path(self.view, fqn))
         elif exists(fqn):  # ignore 'item <error>'
             return window.open_file(fqn, sublime.FORCE_GROUP, group=-1)
         else:
@@ -666,7 +671,7 @@ class dired_preview(dired_select):
                 "dired_close_empty_preview_pane", close_empty_preview_group)
 
             # Initialize/reuse as dired view rooted at target_path
-            retarget_dired_view(preview_view, target_path)
+            retarget_dired_view(preview_view, target_path, project_root=project_root_for_path(self.view, target_path))
 
             when_loaded(preview_view, lambda: window.focus_view(dired_view))
             return
@@ -1260,6 +1265,7 @@ class dired_up(TextCommand, DiredBaseCommand):
             self.view.window(),
             parent,
             reuse_view=view_for_reuse,
+            project_root=project_root_for_path(self.view, parent),
             goto=goto,
             record_history=True,
         )
@@ -1500,6 +1506,9 @@ class dired_toggle_hidden_files(TextCommand):
     def run(self, edit):
         show = self.view.settings().get('dired_show_hidden_files', True)
         self.view.settings().set('dired_show_hidden_files', not show)
+        snapshot = filter_snapshots.get(self.view.id())
+        if snapshot:
+            snapshot.clear()
         self.view.run_command('dired_refresh')
 
 
