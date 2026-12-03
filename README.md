@@ -392,7 +392,9 @@ You can turn this off by setting `git_path` to `false`.  For `hg` you must opt-i
 is rarely used these days.  Just set `hg_path` to `hg` or an absolute path to its executable
 in case it's not on `PATH`.
 
-You can use `"vcs_color_blind": true` to get a different kind of highlighting.
+Set `"vcs_color_blind": true` to distinguish changes by shape instead of hue:
+modified files get a horizontal line under the icon, untracked files a
+vertical line to its left.
 
 See further below which scopes we use here.
 
@@ -458,7 +460,8 @@ dired settings.  Generally, scheme wins over settings.
 The syntax reveals the used scopes (`ctrl+alt+shift+p`).
 In addition to that we use `item.modified.dired`, `item.untracked.dired`,
 `dired.marked`, `dired.copied` and `dired.cut` for regions.  Colorblind mode
-still uses `item.colorblind.dired`.
+uses `item.colorblind.dired` for both markers, in the scheme's text color by
+default.
 
 **To customize without editing a scheme**, use
 `Packages/User/dired.sublime-settings`. For example, make modified entries
@@ -476,7 +479,8 @@ orange in just one scheme and leave Breakers following its gutter:
 Use the scheme filename without its extension, or `"*"` for all schemes.
 
 Available keys are `file`, `directory`, `file_stats`, `directory_stats`,
-`symbol`, `rename`, `marked`, `copied`, `cut`, `modified` and `untracked`. Use
+`symbol`, `rename`, `marked`, `copied`, `cut`, `modified`, `untracked` and
+`colorblind`. Use
 a hex color such as `#f80`, or borrow a foreground from the active scheme:
 `"modified": "scope(markup.changed)"`. Sublime resolves the scope normally,
 using the default foreground if no rule matches.

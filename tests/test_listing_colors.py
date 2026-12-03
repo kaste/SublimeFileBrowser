@@ -37,6 +37,22 @@ class ListingRulesTest(unittest.TestCase):
         ]:
             self.assertEqual(self.style('modified', gutter, overrides)['foreground'], expected)
 
+    def test_colorblind_marker_uses_text_contrast_unless_customized(self):
+        scope = 'item.colorblind.dired'
+
+        def matching(layers, **kwargs):
+            return [r for r in listing_rules(PALETTE, {}, layers, **kwargs)
+                    if sublime.score_selector(scope, r['scope'])]
+
+        default, = matching([])
+        self.assertEqual(default['foreground'], PALETTE['foreground'])
+        self.assertEqual(default['background'], PALETTE['background'])
+
+        overrides = [{'colorblind': '#f80'}]
+        custom, = matching(overrides)
+        self.assertEqual(custom['foreground'], '#f80')
+        self.assertFalse(matching(overrides, scheme_styles_region=lambda s: s == scope))
+
     def test_mark_inverts_entry_ink_and_cut_retains_its_hue(self):
         rules = listing_rules(PALETTE, {}, [{'file': '#6b8', 'directory': '#6bf'}])
         for kind, name in [('file', '#6b8'), ('directory', '#6bf')]:

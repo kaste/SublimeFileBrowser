@@ -60,6 +60,9 @@ def listing_rules(palette, gutter, layers, punctuation_base='text punctuation', 
         ('untracked', 'line_diff_added', 'greenish'),
     ]:
         region(role, 'item.{}.dired'.format(role), gutter.get(key) or palette[hue], surface)
+
+    # On the exact view background Sublime fills the empty marker with ink.
+    region('colorblind', 'item.colorblind.dired', ink, paper)
     return rules
 
 

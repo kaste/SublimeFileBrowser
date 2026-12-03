@@ -57,6 +57,10 @@
   //     "hg_path": "%ProgramFiles%/TortoiseHg/hg.exe"
   "hg_path": false,
 
+  // To distinguish VCS states by shape, underline modified icons and draw a
+  // vertical line beside untracked icons. Both use the "colorblind" style.
+  // "vcs_color_blind": true,
+
   // true: the default, pressing Enter on a directory uses the current view.
   // false: a new view is created.
   "dired_reuse_view": true,
@@ -112,8 +116,9 @@
   //    `marked`,
   //    `copied`,
   //    `cut`,
-  //    `modified` and
-  //    `untracked`.
+  //    `modified`,
+  //    `untracked` and
+  //    `colorblind`.
   //
   // Override individual properties for "*" or for a scheme filename without
   // its extension. For example:
