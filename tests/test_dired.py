@@ -7,6 +7,29 @@ from FileBrowser import common, dired
 from FileBrowser.dired import existing_directories
 
 
+class MarkExtensionTest(unittest.TestCase):
+    def test_suggests_only_the_final_extension_of_the_indexed_file(self):
+        view = mock.MagicMock()
+        command = dired.dired_mark_extension(view)
+        view.rowcol.return_value = (0, 0)
+        panel = view.window.return_value.show_input_panel
+
+        with mock.patch.object(command, 'fileregion') as region, \
+                mock.patch.object(common, 'get_index') as get_index:
+            region.return_value.empty.return_value = False
+            for name, expected in [
+                ('LICENSE', ''),
+                ('README', ''),
+                ('.gitignore', ''),
+                ('archive.tar.gz', 'gz'),
+                ('folder.ext' + os.sep, ''),
+            ]:
+                with self.subTest(name=name):
+                    get_index.return_value = [os.path.join('parent.dir', name)]
+                    command.run(None)
+                    self.assertEqual(panel.call_args.args[1], expected)
+
+
 class FuzzyMatchTest(unittest.TestCase):
     def test_highlight_indices(self):
         for term, name, expected in [

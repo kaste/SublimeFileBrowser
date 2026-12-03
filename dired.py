@@ -1323,13 +1323,11 @@ class dired_mark_extension(TextCommand, DiredBaseCommand):
             return
         self.load_index()
         current_item = self.get_fullpath_for(self.view.line(self.view.sel()[0].a))
-        if current_item.endswith(os.sep) or current_item == PARENT_SYM:
-            ext = ''
-        else:
-            ext = basename(current_item).split('.')[-1]
+        _, ext = os.path.splitext(current_item)
+
         window = self.view.window()
         assert window
-        pv = window.show_input_panel('Extension:', ext, self.on_done, None, None)
+        pv = window.show_input_panel('Extension:', ext[1:], self.on_done, None, None)
         pv.run_command("select_all")
 
     def on_done(self, ext):
