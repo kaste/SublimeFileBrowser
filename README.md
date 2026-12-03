@@ -3,9 +3,7 @@
 
 Ditch sidebar and browse your files in a normal tab with keyboard, like a pro!
 
-![Screenshot](<assets/Screenshot 2025-11-13 001309.png>)
-
-![Screenshot](<assets/Screenshot 2025-11-13 002109.png>)
+![One FileBrowser directory listing shown in six horizontal bands, each using a different Sublime Text color scheme](assets/file-list-color-schemes.png)
 
 ## Installation
 
@@ -289,7 +287,7 @@ There are several ways to view your Jump list:
 ##### Jump List in a Quick Panel in Browse Mode
 While in *Browse Mode*, you can press <kbd>p</kbd> to view the *Jump List* in a Sublime quick panel.
 
-![SublimeFileBrowser Jump List is quick panel](assets/2253230706d2e706e67.png)
+![Jump List quick panel showing the FileBrowser and Packages jump points](assets/jump-list-quick-panel.png)
 
 **NOTE**: This command does NOT create a new window or project. it lets you jump quickly to a
           particular location.
@@ -321,7 +319,7 @@ You can change `f3` in the above code to your custom keyboard shortcut.
 Bring up *Command Palette* and search for `FileBrowser: Open Jump List`.
 This command will open a *Jump List View* that looks like this:
 
-![SublimeFileBrowser Jump List View](assets/5253230706d2e706e67.png)
+![Jump List view showing the FileBrowser and Packages jump points and their paths](assets/jump-list-view.png)
 
 If you want to save some key stokes you can add the following code in your user key bindings file:
 
