@@ -4,7 +4,7 @@ from __future__ import annotations
 from functools import lru_cache
 import os
 import re
-from typing import Callable, Iterable
+from typing import Callable, Iterable, NamedTuple
 
 import sublime
 
@@ -119,36 +119,70 @@ def _patterns(settings, key: str) -> tuple[str, ...]:
 
 @lru_cache(maxsize=256)
 def _compile_patterns(patterns: tuple[str, ...], root: str | None, *, is_dir: bool):
-    alternatives = []
-    for pattern in patterns:
-        if os.name == 'nt':
-            pattern = pattern.lower()
-        if pattern.startswith('//'):
-            if root is None:
-                continue
-            prefix, body = r'\A' + re.escape(_pattern_path(root)), pattern[2:]
-        elif pattern.startswith('/'):
-            prefix, body = r'\A/', pattern[1:]
-        else:
-            prefix, body = r'(?:\A|/)', pattern
-        if not body.strip('/'):
-            continue  # a bare / or // would hide everything
-
-        # Unanchored path patterns match complete components anywhere in the
-        # path. Anchored paths and bare names must end at the entry itself.
-        suffix = r'\Z'
-        if pattern.endswith('/'):
-            # Directory targets can contain a file but cannot be the file itself.
-            suffix = r'(?=/|\Z)' if is_dir else '/'
-        elif not pattern.startswith('/') and '/' in pattern:
-            suffix = r'(?=/|\Z)'
-        # ** is just another spelling of *
-        body = re.sub(r'\*+', '*', body.rstrip('/'))
-        star = '.*' if '/' in pattern else '[^/]*'
-        body = re.escape(body).replace(r'\*', star).replace(r'\?', '[^/]')
-        alternatives.append(prefix + body + suffix)
-
+    parsed = (_parse_pattern(pattern) for pattern in patterns)
+    alternatives = [
+        _pattern_regex(pattern, root, is_dir=is_dir)
+        for pattern in parsed
+        if pattern and (pattern.start != 'project' or root is not None)
+    ]
     return re.compile('|'.join(alternatives) or r'(?!)', re.DOTALL)
+
+
+class _Pattern(NamedTuple):
+    """A Sublime file pattern, taken apart.
+
+    `start` says where the match begins: `name` (no slash: the entry's name),
+    `anywhere` (at any path component), `absolute` (/...) or `project` (//...).
+    `body` is the glob in between, and `contents` is set for a trailing slash.
+    """
+    start: str
+    body: str
+    contents: bool
+
+
+def _parse_pattern(pattern: str) -> _Pattern | None:
+    if os.name == 'nt':  # as os.path.normcase, which folds case only there
+        pattern = pattern.lower()
+
+    if pattern.startswith('//'):
+        start, body = 'project', pattern[2:]
+    elif pattern.startswith('/'):
+        start, body = 'absolute', pattern[1:]
+    elif '/' in pattern:
+        start, body = 'anywhere', pattern
+    else:
+        start, body = 'name', pattern
+
+    contents = body.endswith('/')
+    body = body.rstrip('/')
+    if not body:
+        return None  # a bare / or // would hide everything
+    return _Pattern(start, body, contents)
+
+
+def _pattern_regex(pattern: _Pattern, root: str | None, *, is_dir: bool) -> str:
+    start = {
+        'name': r'(?:\A|/)',
+        'anywhere': r'(?:\A|/)',
+        'absolute': r'\A/',
+        'project': r'\A' + re.escape(_pattern_path(root or '')),
+    }[pattern.start]
+
+    # Unanchored path patterns match complete components anywhere in the
+    # path. Anchored paths and bare names must end at the entry itself.
+    if pattern.contents:
+        # Directory targets can contain a file but cannot be the file itself.
+        end = r'(?=/|\Z)' if is_dir else '/'
+    elif pattern.start == 'anywhere':
+        end = r'(?=/|\Z)'
+    else:
+        end = r'\Z'
+
+    # A name never contains a slash; in a path, * crosses directories.
+    star = '[^/]*' if pattern.start == 'name' else '.*'
+    body = re.sub(r'\*+', '*', pattern.body)  # ** is just another spelling of *
+    body = re.escape(body).replace(r'\*', star).replace(r'\?', '[^/]')
+    return start + body + end
 
 
 def _pattern_path(directory: str) -> str:
