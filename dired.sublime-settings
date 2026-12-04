@@ -115,8 +115,11 @@
   //    `copied`,
   //    `cut`,
   //    `modified`,
-  //    `untracked` and
-  //    `colorblind`.
+  //    `untracked`,
+  //    `colorblind`,
+  //    `hidden`,
+  //    `system` and
+  //    `link`.
   //
   // Override individual properties for "*" or for a scheme filename without
   // its extension. For example:

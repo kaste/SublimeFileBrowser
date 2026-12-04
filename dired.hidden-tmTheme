@@ -196,8 +196,46 @@
 				<string>#d9dee4</string>
 			</dict>
 		</dict>
+		<!-- ITEM FLAGS: long selectors, to win over the folder and extension rules -->
+		<dict>
+			<key>name</key>
+			<string>Hidden</string>
+			<key>scope</key>
+			<string>dired.hidden string.name.file.dired, dired.hidden string.name.file.extension.dired, dired.hidden string.name.directory.dired</string>
+			<key>settings</key>
+			<dict>
+				<key>foreground</key>
+				<string>#8D99AA</string>
+				<key>background</key>
+				<string>#d9dee5</string>
+			</dict>
+		</dict>
+		<dict>
+			<key>name</key>
+			<string>System</string>
+			<key>scope</key>
+			<string>dired.fileattr.system string.name.file.dired, dired.fileattr.system string.name.file.extension.dired, dired.fileattr.system string.name.directory.dired</string>
+			<key>settings</key>
+			<dict>
+				<key>foreground</key>
+				<string>#D6774B</string>
+				<key>background</key>
+				<string>#d9dee5</string>
+			</dict>
+		</dict>
+		<dict>
+			<key>name</key>
+			<string>Link</string>
+			<key>scope</key>
+			<string>dired.link string.name.file.dired, dired.link string.name.file.extension.dired, dired.link string.name.directory.dired</string>
+			<key>settings</key>
+			<dict>
+				<key>fontStyle</key>
+				<string>italic</string>
+			</dict>
+		</dict>
 
-		<!-- HELP ----------------------------- -->
+		<!-- HELP =============================== -->
 		<dict>
 			<key>name</key>
 			<string>Help: Table Name</string>
@@ -287,7 +325,7 @@
 				<string>#000000</string>
 			</dict>
 		</dict>
-		<!-- /HELP ---------------------------- -->
+		<!-- /HELP ============================== -->
 
 		<dict>
 			<key>name</key>

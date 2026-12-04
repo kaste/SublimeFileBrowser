@@ -525,6 +525,13 @@ Items also carry scopes for their flags, independent of `dired_show_stats`:
 - `dired.link`: symlinks (all platforms) and junctions (Windows). Hard links
   are not marked.
 
+FileBrowser's own colors use the keys `hidden`, `system` and `link` in
+`dired_color_overrides`. Hidden names are dimmed, system names get a hue of
+their own, and names with both get the `system` color, dimmed like hidden
+ones (`FileBrowser: hidden+system`, no key of its own). Links are italic.
+A rule for a flag in your own color scheme, like the ones below, replaces
+FileBrowser's color for that flag.
+
 These scopes cover the item line except for the indent and come *before* the
 name scopes, so a rule needs to name the part it colors to win over broad
 rules like `string`. Combinations are plain selectors:

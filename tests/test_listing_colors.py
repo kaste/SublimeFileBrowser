@@ -88,10 +88,103 @@ class ListingRulesTest(unittest.TestCase):
                            sublime.score_selector(scope, 'comment'))
         self.assertEqual(self.style('hint', overrides={'hint': {'font_style': ''}})['font_style'], '')
 
+    def test_overlapping_flags_resolve_to_one_role(self):
+        rules = listing_rules(PALETTE, {}, [])
+        for flags, expected in [
+            ('dired.hidden', 'hidden'),
+            ('dired.fileattr.system', 'system'),
+            ('dired.hidden dired.fileattr.system', 'hidden+system'),
+        ]:
+            for name in ('string.name.file.dired',
+                         'string.name.file.dired string.name.file.extension.dired',
+                         'string.name.directory.dired'):
+                kind = name.split('.')[2]
+                scope = f'text.dired dired.item.{kind} {flags} {name}'
+                matched = {r['name'] for r in rules if r['name'] in FLAG_RULES
+                           and sublime.score_selector(scope, r['scope'])}
+                self.assertEqual(matched, {'FileBrowser: ' + expected}, scope)
+
+    def test_flags_outrank_the_schemes_own_name_colors(self):
+        rules = listing_rules(PALETTE, {}, [])
+        prefix = 'text.dired dired.item.file dired.hidden '
+        for name in ('string.name.file.dired',
+                     'string.name.file.dired string.name.file.extension.dired'):
+            scope = prefix + name
+            hidden = max(sublime.score_selector(scope, r['scope'])
+                         for r in rules if r['name'] == 'FileBrowser: hidden')
+            for selector in ('string', 'string.name.file.dired', 'text.dired string',
+                             'string.name.file.extension', self.style('file')['scope']):
+                self.assertGreater(hidden, sublime.score_selector(scope, selector),
+                                   (name, selector))
+
+    def test_flags_leave_the_stats_alone(self):
+        scope = 'text.dired dired.item.file dired.hidden string.name.file.stats.dired'
+        flagged = [r['name'] for r in listing_rules(PALETTE, {}, [])
+                   if r['name'] in FLAG_RULES | {'FileBrowser: link'}
+                   and sublime.score_selector(scope, r['scope'])]
+        self.assertEqual(flagged, [])
+
+    def test_flags_dim_the_name_color_of_their_kind(self):
+        rules = listing_rules(PALETTE, {}, [{'file': '#6b8', 'directory': '#6bf'}])
+        for kind, name in [('file', '#6b8'), ('directory', '#6bf')]:
+            hidden, = (r for r in rules if r['name'] == 'FileBrowser: hidden'
+                       and 'string.name.' + kind in r['scope'])
+            self.assertEqual(hidden['foreground'], 'color({} blend(#002130 65%))'.format(name))
+
+        # Light backgrounds keep more of the name color to match the contrast.
+        light = dict(PALETTE, background='#fcfdfd', foreground='#333333')
+        hidden = next(r for r in listing_rules(light, {}, [{'file': '#6b8'}])
+                      if r['name'] == 'FileBrowser: hidden')
+        self.assertEqual(hidden['foreground'], 'color(#6b8 blend(#fcfdfd 80%))')
+
+    def test_system_shifts_each_kind_to_its_cool_neighbor(self):
+        rules = listing_rules(PALETTE, {}, [{'file': '#6b8', 'directory': '#6bf'}])
+        for kind, hue, name in [('file', '#5fb3b3', '#6b8'), ('directory', '#c695c6', '#6bf')]:
+            system, = (r for r in rules if r['name'] == 'FileBrowser: system'
+                       and 'string.name.' + kind in r['scope'])
+            self.assertEqual(system['foreground'], 'color({} blend({} 60%))'.format(hue, name))
+
+    def test_hidden_system_dims_the_system_style(self):
+        rules = listing_rules(PALETTE, {}, [{'file': '#6b8', 'directory': '#6bf'}])
+        for kind in ('file', 'directory'):
+            system, both = (
+                next(r for r in rules if r['name'] == 'FileBrowser: ' + role
+                     and 'string.name.' + kind in r['scope'])
+                for role in ('system', 'hidden+system'))
+            self.assertEqual(both['foreground'],
+                             'color({} blend(#002130 65%))'.format(system['foreground']))
+
+        # It has no key of its own and follows the system override.
+        overrides = {'system': {'foreground': '#f80', 'font_style': 'bold'},
+                     'hidden+system': {'foreground': '#fff'}}
+        both = self.style('hidden+system', overrides=overrides)
+        self.assertEqual(both['foreground'], 'color(#f80 blend(#002130 65%))')
+        self.assertEqual(both['font_style'], 'bold')
+
+    def test_scheme_flag_rules_replace_ours_but_keep_precedence(self):
+        for styled, ours in [('dired.fileattr.system', 'hidden'), ('dired.hidden', 'system')]:
+            rules = listing_rules(PALETTE, {}, [],
+                                  scheme_styles_flag=lambda flag: flag == styled)
+            names = {r['name'] for r in rules}
+            self.assertNotIn('FileBrowser: ' + styled.split('.')[-1], names)
+            self.assertNotIn('FileBrowser: hidden+system', names)
+            # The scheme's rule still wins on items with both flags.
+            scope = 'text.dired dired.item.file dired.hidden dired.fileattr.system string.name.file.dired'
+            self.assertFalse(any(sublime.score_selector(scope, r['scope'])
+                                 for r in rules if r['name'] == 'FileBrowser: ' + ours), styled)
+
+    def test_links_are_italic_and_keep_their_color(self):
+        link = self.style('link')
+        self.assertEqual(link['font_style'], 'italic')
+        self.assertNotIn('foreground', link)
+        self.assertEqual(self.style('link', overrides={'link': '#f80'})['foreground'], '#f80')
+
     def style(self, role, gutter=None, overrides=None):
         rules = listing_rules(PALETTE, gutter or {}, [overrides or {}])
         return next(r for r in rules if r['name'] == 'FileBrowser: ' + role)
 
 
+FLAG_RULES = {'FileBrowser: ' + role for role in ('hidden', 'system', 'hidden+system')}
+
 PALETTE = dict(background='#002130', foreground='#a6b2c0', greenish='#80b979',
-               bluish='#6699cc', purplish='#c695c6', redish='#ec5f66', yellowish='#f9ae58')
+               bluish='#6699cc', purplish='#c695c6', cyanish='#5fb3b3', redish='#ec5f66', yellowish='#f9ae58')
