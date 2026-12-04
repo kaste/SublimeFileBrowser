@@ -4,7 +4,7 @@ from __future__ import annotations
 from functools import lru_cache
 import os
 import re
-from typing import Callable, Iterable, NamedTuple
+from typing import Callable, Iterable, NamedTuple, TypeVar
 
 import sublime
 
@@ -12,6 +12,7 @@ from .lib.utils import directory_key
 
 # os.path.normcase folds case only on Windows.
 FOLD_CASE = os.name == 'nt'
+E = TypeVar('E')
 
 
 class SidebarExcludes:
@@ -26,28 +27,57 @@ class SidebarExcludes:
         preferences = sublime.load_settings('Preferences.sublime-settings')
         self.folder_patterns = _patterns(preferences, 'folder_exclude_patterns')
         self.file_patterns = _patterns(preferences, 'file_exclude_patterns')
+        self._rules_by_root: dict[str | None, tuple[_Rules, _Rules]] = {}
 
-    def for_directory(self, directory: str) -> Callable[[str, bool], bool]:
-        directory = directory_key(os.path.abspath(directory))
-        root = _listing_root(self.roots, directory, self.tree_path, self.preferred_root)
-        folder = self.folders.get(root, {})
-        folder_patterns = (
-            self.folder_patterns + _patterns(folder, 'folder_exclude_patterns')
-        )
-        file_patterns = self.file_patterns + _patterns(folder, 'file_exclude_patterns')
-        folder_name, folder_path = _compile_patterns(folder_patterns, root, is_dir=True)
-        file_name, file_path = _compile_patterns(file_patterns, root, is_dir=False)
-        path = _pattern_path(directory)
+    def visible(self, directory: str, entries: list[E]) -> list[E]:
+        """Return the entries of `directory` that no rule excludes.
 
-        # This runs for every entry of a deep walk, so keep it flat.
-        def excludes(name: str, is_dir: bool) -> bool:
-            if FOLD_CASE:
-                name = name.lower()
-            if is_dir:
-                return folder_name(name) or bool(folder_path and folder_path(path + name))
-            return file_name(name) or bool(file_path and file_path(path + name))
+        This is the innermost loop of a deep walk. Rules that are all plain
+        names, as Sublime's defaults are, get a spelled-out fast path.
+        """
+        key = root = None
+        if self.roots:
+            key = directory_key(os.path.abspath(directory))
+            root = _listing_root(self.roots, key, self.tree_path, self.preferred_root)
+        dirs, files = self._rules(root)
+        fold = str.lower if FOLD_CASE else str
 
-        return excludes
+        if not (dirs.slow or files.slow):
+            d_names, d_starts, d_ends = dirs.names, dirs.starts, dirs.ends
+            f_names, f_starts, f_ends = files.names, files.starts, files.ends
+            return [
+                e for e in entries
+                if not (
+                    (n := fold(e.name)) in d_names
+                    or n.startswith(d_starts)
+                    or n.endswith(d_ends)
+                    if e.is_dir else
+                    (n := fold(e.name)) in f_names
+                    or n.startswith(f_starts)
+                    or n.endswith(f_ends)
+                )
+            ]
+
+        path = _pattern_path(key or directory_key(os.path.abspath(directory)))
+        return [
+            e for e in entries
+            if not (dirs if e.is_dir else files).excludes(path, fold(e.name))
+        ]
+
+    def _rules(self, root: str | None) -> tuple[_Rules, _Rules]:
+        if root not in self._rules_by_root:
+            folder = self.folders.get(root, {})
+            folder_patterns = (
+                self.folder_patterns + _patterns(folder, 'folder_exclude_patterns')
+            )
+            file_patterns = (
+                self.file_patterns + _patterns(folder, 'file_exclude_patterns')
+            )
+            self._rules_by_root[root] = (
+                _compile_patterns(folder_patterns, root, is_dir=True),
+                _compile_patterns(file_patterns, root, is_dir=False),
+            )
+        return self._rules_by_root[root]
 
 
 def project_root_for_path(view: sublime.View, path: str) -> str | None:
@@ -124,35 +154,21 @@ def _patterns(settings, key: str) -> tuple[str, ...]:
 @lru_cache(maxsize=256)
 def _compile_patterns(
     patterns: tuple[str, ...], root: str | None, *, is_dir: bool
-) -> tuple[Callable[[str], bool], Callable[[str], object] | None]:
-    """Return a test for the entry's name, and a search in its full path.
-
-    Most patterns are plain names; only the rest has to see the full path.
-    """
+) -> _Rules:
     parsed = [
         pattern
         for pattern in map(_parse_pattern, patterns)
         if pattern and (pattern.start != 'project' or root is not None)
     ]
-    names = [p.body for p in parsed if p.start == 'name']
-    paths = [
-        _pattern_regex(p, root, is_dir=is_dir)
-        for p in parsed
-        if p.start != 'name'
-    ]
-    path_regex = _union(paths)
-    return _name_test(names), path_regex.search if path_regex else None
 
-
-def _name_test(globs: list[str]) -> Callable[[str], bool]:
     # Typical names are literal (.git) or one star at either end (*.pyc,
     # .Trash-*): set lookups and str methods are much faster than a regex.
-    exact, prefixes, suffixes, rest = set(), [], [], []
-    for glob in globs:
+    exact, prefixes, suffixes, other = set(), [], [], []
+    for glob in (p.body for p in parsed if p.start == 'name'):
         glob = re.sub(r'\*+', '*', glob)
         head, star, tail = glob.partition('*')
         if '?' in glob or '*' in tail or (head and tail):
-            rest.append(glob)
+            other.append(_glob(glob, star='[^/]*'))
         elif not star:
             exact.add(glob)
         elif head:
@@ -160,20 +176,41 @@ def _name_test(globs: list[str]) -> Callable[[str], bool]:
         else:
             suffixes.append(tail)
 
-    names = frozenset(exact)
-    starts, ends = tuple(prefixes), tuple(suffixes)
-    regex = _union([_glob(glob, star='[^/]*') for glob in rest])
-    fullmatch = regex.fullmatch if regex else None
+    paths = [
+        _pattern_regex(p, root, is_dir=is_dir)
+        for p in parsed
+        if p.start != 'name'
+    ]
+    other_regex, path_regex = _union(other), _union(paths)
+    return _Rules(
+        frozenset(exact),
+        tuple(prefixes),
+        tuple(suffixes),
+        other_regex.fullmatch if other_regex else None,
+        path_regex.search if path_regex else None,
+    )
 
-    def matches(name: str) -> bool:
+
+class _Rules(NamedTuple):
+    """Compiled patterns: name tests first, as only the rest needs the path."""
+    names: frozenset[str]
+    starts: tuple[str, ...]
+    ends: tuple[str, ...]
+    other_names: Callable[[str], object] | None
+    paths: Callable[[str], object] | None
+
+    @property
+    def slow(self) -> bool:
+        return bool(self.other_names or self.paths)
+
+    def excludes(self, directory: str, name: str) -> bool:
         return (
-            name in names
-            or name.endswith(ends)
-            or name.startswith(starts)
-            or bool(fullmatch and fullmatch(name))
+            name in self.names
+            or name.startswith(self.starts)
+            or name.endswith(self.ends)
+            or bool(self.other_names and self.other_names(name))
+            or bool(self.paths and self.paths(directory + name))
         )
-
-    return matches
 
 
 def _union(alternatives: list[str]) -> re.Pattern | None:

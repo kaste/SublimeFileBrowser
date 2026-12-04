@@ -633,13 +633,13 @@ class DiredBaseCommand:
             if not path:  # drive listing
                 return sorted(entries, key=NATURAL_SORT)
 
-            excludes = sidebar.for_directory(path) if sidebar else None
-            return sorted((
-                e for e in entries
-                if not (e.attributes & mask)
-                and not (excludes and excludes(e.name, e.is_dir))
-                and not (hidden_match and hidden_match(os.path.normcase(e.name)))
-            ), key=sortfunc)
+            visible = [e for e in entries if not e.attributes & mask]
+            if sidebar:
+                visible = sidebar.visible(path, visible)
+            if hidden_match:
+                normcase = os.path.normcase
+                visible = [e for e in visible if not hidden_match(normcase(e.name))]
+            return sorted(visible, key=sortfunc)
 
         return scan
 
