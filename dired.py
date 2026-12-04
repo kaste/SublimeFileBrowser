@@ -787,6 +787,9 @@ class dired_move_horizontal(TextCommand, DiredBaseCommand):
         if not forward:
             return self.move_left()
 
+        if all(self.on_hint(selection) for selection in self.view.sel()):
+            return self.view.run_command('move', {'by': 'characters', 'forward': True})
+
         if any(not selection.empty() for selection in self.view.sel()):
             return self.move_right()
 
@@ -798,6 +801,10 @@ class dired_move_horizontal(TextCommand, DiredBaseCommand):
             self.move_right()
         else:
             self.view.run_command('dired_expand')
+
+    def on_hint(self, selection):
+        line = self.view.line(selection.b)
+        return self.view.match_selector(line.a, 'text.dired comment.hint.dired')
 
     def move_in_header(self, forward):
         first_row = next((row for row, path in enumerate(self.index) if path), None)

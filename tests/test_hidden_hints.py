@@ -61,6 +61,18 @@ class HiddenHintsTest(DeferrableTestCase):
         self.view.run_command('dired_toggle_hidden_files')
         self.assertEqual(self.selected(), str(pycache / 'a.pyc'))
 
+    def test_right_moves_within_the_hint(self):
+        self.tree('a.pyc')
+        retarget_dired_view(self.view, str(self.root))
+        self.view.run_command('dired_toggle_hidden_files')
+        hint, = self.hint_regions()
+        self.view.sel().clear()
+        self.view.sel().add(hint.a)
+        with patch('sublime.status_message') as status:
+            self.view.run_command('dired_move_horizontal', {'forward': True})
+        self.assertEqual(list(self.view.sel()), [sublime.Region(hint.a + 1)])
+        status.assert_not_called()
+
     def test_toggling_h_keeps_the_entry_or_the_closest_one_above(self):
         self.tree('a.py', 'b.pyc', 'c.py')
         self.settings.set('dired_show_hidden_files', True)
