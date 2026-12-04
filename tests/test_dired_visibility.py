@@ -123,28 +123,64 @@ class VisibilityLayoutTest(DeferrableViewTestCase):
                 hits = self.view.get_regions('dired_filter_hits')
                 self.assertIn(pt, [r.a for r in hits])
 
-    def test_empty_directory_note_does_not_consume_the_compact_tag_or_stats(self):
+    def test_expanding_and_folding_a_nested_empty_directory(self):
         with tempfile.TemporaryDirectory() as root:
-            folder = Path(root, 'folder' + SEPARATOR)
-            folder.mkdir()
-            Path(root, 'wide enough for the empty note').touch()
+            parent = Path(root, 'fsmonitor-daemon')
+            empty = parent / ('cookies' + SEPARATOR)
+            empty.mkdir(parents=True)
+            (parent / 'hooks').mkdir()
+            # Keep the stats column wide enough for an in-place expansion.
+            (parent / 'a file with a name wider than the empty note.txt').touch()
+
             self.view.assign_syntax(BROWSE_SYNTAX)
             settings = self.view.settings()
             settings.set('dired_autorefresh', False)
             settings.set('dired_show_hidden_files', True)
-            settings.set('dired_hidden_files_patterns', ['folder*'])
-            retarget_dired_view(self.view, root, goto=folder.name)
+            settings.set('dired_hidden_files_patterns', ['cookies*'])
+            settings.set('dired_display_path_separator', 'windows')
             for stats in (True, False):
-                settings.set('dired_show_stats', stats)
-                self.view.run_command('dired_refresh', {'goto': folder.name})
-                point = self.view.sel()[0].b
-                line = lambda: self.view.substr(self.view.line(point))
-                before = line().expandtabs(settings.get('tab_size'))
-                self.view.run_command('dired_expand')
-                self.assertIn('\t<empty>', line())
-                self.view.run_command('dired_fold')
-                self.assertEqual(line().expandtabs(settings.get('tab_size')), before)
-                self.assertTrue(self.view.match_selector(point, 'dired.excluded'))
+                for spaces in (True, False):
+                    with self.subTest(stats=stats, spaces=spaces):
+                        settings.set('dired_show_stats', stats)
+                        settings.set('translate_tabs_to_spaces', spaces)
+                        self.check_empty_expansion(parent, empty, stats, spaces)
+
+    def check_empty_expansion(self, parent, empty, stats, spaces):
+        view = self.view
+        settings = view.settings()
+        parent_path, empty_path = (str(p) + os.sep for p in (parent, empty))
+        retarget_dired_view(view, str(parent.parent), goto=str(empty),
+                            expanded=[parent_path])
+        index = settings.get('dired_index')
+        row = index.index(empty_path)
+        point = view.text_point(row, 0)
+        before = view.substr(sublime.Region(0, view.size()))
+        collapsed = view.substr(view.line(point))
+        self.assertIn('▸ ' + empty.name, collapsed)
+
+        view.run_command('dired_expand')
+        self.assertEqual(settings.get('dired_index'), index)
+        self.assertEqual(set(settings.get('dired_expanded_paths')), {parent_path, empty_path})
+        line = view.substr(view.line(point))
+        self.assertIn('▾ ' + empty.name + '\\', line)
+        self.assertIn((' ' if spaces else '\t') + '<empty>', line)
+        self.assertTrue(view.match_selector(point + line.index('<empty>'),
+                                            'dired.excluded string.error.dired'))
+        if stats:
+            self.assertEqual(line.rpartition(SEPARATOR)[2], collapsed.rpartition(SEPARATOR)[2])
+        else:
+            self.assertTrue(line.endswith(COMPACT_TAGS['E']))
+
+        for name, kind in [('fsmonitor-daemon', 'directory'), ('hooks', 'directory'),
+                           ('a file', 'file')]:
+            pt = view.find(name, 0, sublime.LITERAL).a
+            self.assertTrue(view.match_selector(pt, f'string.name.{kind}.dired - dired.excluded'),
+                            name)
+
+        view.run_command('dired_fold')
+        self.assertEqual(settings.get('dired_index'), index)
+        self.assertEqual(set(settings.get('dired_expanded_paths')), {parent_path})
+        self.assertEqual(view.substr(sublime.Region(0, view.size())), before)
 
     def test_fold_preserves_a_literal_slash_like_note_in_the_directory_name(self):
         if os.name == 'nt':

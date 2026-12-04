@@ -35,7 +35,7 @@ contexts:
       pop: true
 
   item:
-    - match: '^([ \t]*)([▸▾] )(.*)([/\x{005C}])(\t<.*?>)?({{stats}}){{tag}}$'
+    - match: '^([ \t]*)([▸▾] )(.*)([/\x{005C}])([ \t]+<.*?>)?({{stats}}){{tag}}$'
       scope: dired.item.directory
       captures:
         1: indent

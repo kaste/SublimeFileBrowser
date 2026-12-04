@@ -1170,8 +1170,9 @@ class dired_fold(TextCommand, DiredBaseCommand):
         path = self.get_fullpath_for(line)
         if path.endswith(os.sep):
             start = self._directory_label_end(line, path)
-            if v.substr(start) == '\t':
-                suffix = v.substr(Region(start, line.b))
+            suffix = v.substr(Region(start, line.b))
+            # Sublime may have translated the note's leading tab to spaces.
+            if suffix.lstrip(' \t').startswith('<'):
                 show_stats = v.settings().get('dired_show_stats', False)
                 if show_stats:
                     note = suffix.rpartition(SEPARATOR)[0].rstrip(' ')
@@ -1235,7 +1236,7 @@ class dired_fold(TextCommand, DiredBaseCommand):
         # (remove it) or blank it out with spaces to preserve alignment.
         replacement = ''
         if not collapse:
-            # The note starts with a tab, not a single column of padding.
+            # Measure display columns so a literal tab keeps its original width.
             tab = v.settings().get('tab_size', 4)
             before = v.substr(Region(line.a, indented_region.a)).expandtabs(tab)
             through = v.substr(Region(line.a, indented_region.b)).expandtabs(tab)
