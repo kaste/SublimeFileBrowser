@@ -186,15 +186,13 @@ def _pattern_regex(pattern: _Pattern, root: str | None, *, is_dir: bool) -> str:
         'project': r'\A' + re.escape(_pattern_path(root or '')),
     }[pattern.start]
 
-    # Unanchored path patterns match complete components anywhere in the
-    # path. Anchored paths must end at the entry itself.
-    if pattern.contents:
-        # Directory targets can contain a file but cannot be the file itself.
-        end = r'(?=/|\Z)' if is_dir else '/'
-    elif pattern.start == 'anywhere':
-        end = r'(?=/|\Z)'
+    # A path pattern covers that path and everything below it; the leading
+    # / or // only says where the path starts. For files, a trailing slash
+    # covers only the files below.
+    if pattern.contents and not is_dir:
+        end = '/'
     else:
-        end = r'\Z'
+        end = r'(?=/|\Z)'
 
     # In a path, * crosses directories.
     return start + _glob(pattern.body, star='.*') + end

@@ -67,12 +67,12 @@ class SidebarExcludesTest(DeferrableTestCase):
             'pkg/module.pyc', 'b[ae]r.py', 'unit3.log', 'n/mid/at/in.py', 'other/mid/at',
             'above.py', 'anchor/x.py', 'abs.py', 'tree/qend/in.py', 'n/part/leaf/in.py',
             'star/a/e.py', 'star/a/b/e.py', 'dbl/a/e.py', 'dbl/a/b/e.py', 'q/axb', 'Case.py',
-            'data-2025.bin',
+            'data-2025.bin', 'exact/qend/in.py',
         ]
         visible = [
             'pkg/module.py', 'dir.pyc/in.py', 'bar.py', 'unit34.log', 'xmid/at/in.py',
             'mid/at_extra/in.py', 'n/above.py', 'dot.py', 'n/anchor/x.py', 'n/abs.py',
-            'exact/qend/in.py', 'n/tree/qend/in.py', 'part/leaf', 'trfile.py', 'star/e.py',
+            'n/tree/qend/in.py', 'part/leaf', 'trfile.py', 'star/e.py',
             'dbl/e.py', 'q/a/b', 'data/keep.bin',
         ]
         if sublime.platform() == 'linux':
@@ -83,7 +83,8 @@ class SidebarExcludesTest(DeferrableTestCase):
         rows = self.walk(app)
         for path in hidden:
             self.assertNotIn(path, rows)
-        for path in visible + ['dir.pyc', 'other/mid', 'tree/qend', 'n/part/leaf']:
+        directories = ['dir.pyc', 'other/mid', 'exact/qend', 'tree/qend', 'n/part/leaf']
+        for path in visible + directories:
             self.assertIn(path, rows)
 
     def test_file_sources_context_and_relative_project_paths(self):
