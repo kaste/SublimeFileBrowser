@@ -13,7 +13,8 @@ from sublime_plugin import EventListener, WindowCommand, TextCommand
 from .common import (
     DiredBaseCommand, ListingItem, calc_width, display_path, emit_event, get_group, hijack_window,
     history_replace, set_proper_scheme, NT, PARENT_SYM, active_filter_query, filter_entries,
-    listings, sync_view_watches, filter_snapshots, path_error, is_windows_directory_link)
+    listings, sync_view_watches, filter_snapshots, path_error, is_windows_directory_link,
+    empty_note)
 from .sidebar_excludes import project_root_for_path, resolve_project_root
 from . import prompt
 from .show import show, create_dired_view, retarget_dired_view
@@ -377,6 +378,12 @@ class dired_refresh(TextCommand, DiredBaseCommand):
         self.update_status(refresh=True)
         self.index = new_index
         items = self.correcting_index(path, lines)
+        root_files = any(not e.is_dir for e in entries if e.depth == 0)
+        if path and not root_files and not directory_prefix:
+            hint = self.hidden_hint(path)
+            if hint:
+                items.append(hint)
+                self.index.append('')
         self.write(edit, items)
         if not goto and select_first_match and first_match:
             goto = first_match.full_path
@@ -966,7 +973,7 @@ class dired_expand(TextCommand, DiredBaseCommand):
             _base_timestamp,
             indentation_level,
             expanded=True,
-            note=err or ('empty' if not entries else '')
+            note=err or ('' if entries else empty_note(self.hidden_in_empty(path)))
         )
         entries, _ = filter_entries(entries, term, extension, first_match_depth=len(directory_prefix))
         entries = [root_entry] + entries

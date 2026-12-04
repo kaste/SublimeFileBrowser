@@ -26,6 +26,8 @@ contexts:
       scope: dired.item.parent_dir
       captures:
         1: punctuation.definition.rename_mode.dired
+    - match: '^\(\d+ (?:files?|folders?|entries) hidden - press H to show\)$'
+      scope: comment.hint.dired
     - match: '\S(.*?)(\[.+)?$'
       captures:
         0: header.dired

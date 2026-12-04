@@ -78,6 +78,16 @@ class ListingRulesTest(unittest.TestCase):
             self.assertGreater(sublime.score_selector(scope, custom), score)
             self.assertFalse(sublime.score_selector(unrelated, selector))
 
+    def test_hint_is_dimmed_italic_text_unless_customized(self):
+        hint = self.style('hint')
+        self.assertEqual(hint['foreground'], 'color(#a6b2c0 blend(#002130 50%))')
+        self.assertEqual(hint['font_style'], 'italic')
+        scope = 'text.dired comment.hint.dired'
+        self.assertGreater(sublime.score_selector(scope, hint['scope']), 0)
+        self.assertGreater(sublime.score_selector(scope, hint['scope']),
+                           sublime.score_selector(scope, 'comment'))
+        self.assertEqual(self.style('hint', overrides={'hint': {'font_style': ''}})['font_style'], '')
+
     def style(self, role, gutter=None, overrides=None):
         rules = listing_rules(PALETTE, gutter or {}, [overrides or {}])
         return next(r for r in rules if r['name'] == 'FileBrowser: ' + role)

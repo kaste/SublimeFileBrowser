@@ -520,7 +520,7 @@ class DiredBaseCommand:
         Respects hidden-file setting and returns sorted names.'''
         try:
             scan = self._directory_scanner(context_view)
-            entries = scan(path, fresh=True)
+            entries, _ = scan(path, fresh=True)
             items = [info.name for info in entries]
             error = ''
         except OSError as e:
@@ -569,11 +569,11 @@ class DiredBaseCommand:
             patterns = self.view.settings().get('binary_file_patterns', [])
             skip_contents = {p[:-2] for p in patterns if p.endswith('/*')}
 
-        def walk(path: str, depth: int) -> tuple[list[ListingItem], str]:
+        def walk(path: str, depth: int) -> tuple[list[ListingItem], str, int]:
             try:
-                infos = scan(path, sortfunc=sortfunc, transient=transient)
+                infos, candidates = scan(path, sortfunc=sortfunc, transient=transient)
             except OSError as error:
-                return [], path_error(path, error) or self._format_os_error(error)
+                return [], path_error(path, error) or self._format_os_error(error), 0
 
             # Follow the literal directory prefix before searching names.
             required = directory_prefix[depth] if depth < len(directory_prefix) else None
@@ -587,8 +587,8 @@ class DiredBaseCommand:
                 full_path = join(path, info.name) + (os.sep if info.is_dir else '')
                 descend = auto_descend or full_path in expanded
                 if info.is_dir and descend and info.name not in skip_contents:
-                    sub_entries, sub_err = walk(full_path, depth + 1)
-                    note = sub_err or ('empty' if not sub_entries else '')
+                    sub_entries, sub_err, sub_hidden = walk(full_path, depth + 1)
+                    note = sub_err or ('' if sub_entries else empty_note(sub_hidden))
                     entries.append(ListingItem(
                         info.name, full_path, True, info.size, info.mtime,
                         depth, True, note
@@ -600,9 +600,35 @@ class DiredBaseCommand:
                         depth, False, ""
                     ))
 
-            return entries, ''
+            return entries, '', 0 if infos else len(candidates)
 
-        return walk(dir_path, depth)
+        entries, error, _ = walk(dir_path, depth)
+        return entries, error
+
+    def hidden_in_empty(self, path: str) -> int:
+        """Count the hidden entries of `path` if none are visible."""
+        visible, candidates = self._scan_quietly(path)
+        return 0 if visible else len(candidates)
+
+    def hidden_hint(self, path: str) -> str:
+        """Line for a listing of `path` where H would add its first files.
+
+        Mention everything H would add, folders included.
+        """
+        visible, candidates = self._scan_quietly(path)
+        if any(not e.is_dir for e in visible):
+            return ''
+        shown = set(visible)
+        hidden = [e for e in candidates if e not in shown]
+        if visible and all(e.is_dir for e in hidden):
+            return ''
+        return format_hidden_hint(hidden) if hidden else ''
+
+    def _scan_quietly(self, path: str) -> tuple[list[EntryInfo], list[EntryInfo]]:
+        try:
+            return self._directory_scanner()(path)
+        except OSError:
+            return [], []
 
     def _directory_scanner(self, context_view=None):
         settings = self.view.settings()
@@ -613,11 +639,11 @@ class DiredBaseCommand:
             self, 'show_system', settings.get('dired_show_system_files', True)
         )
 
-        mask = 0 if show_system else FILE_ATTRIBUTE_SYSTEM
+        system_mask = 0 if show_system else FILE_ATTRIBUTE_SYSTEM
+        hidden_mask = 0 if show_hidden else FILE_ATTRIBUTE_HIDDEN
         sidebar = None
         hidden_match = None
         if not show_hidden:
-            mask |= FILE_ATTRIBUTE_HIDDEN
             sidebar = SidebarExcludes(context_view or self.view)
             hidden_patterns = settings.get('dired_hidden_files_patterns') or []
             if isinstance(hidden_patterns, str):
@@ -628,18 +654,27 @@ class DiredBaseCommand:
 
         def scan(
             path: str, *, sortfunc=NATURAL_SORT, fresh=False, transient=False
-        ) -> list[EntryInfo]:
+        ) -> tuple[list[EntryInfo], list[EntryInfo]]:
+            """Return the visible entries, sorted, and those H would show.
+
+            The visible entries are a subset of the second list, which leaves
+            out only the system files, as H doesn't show them.
+            """
             entries = listings.read(path, fresh=fresh, transient=transient)
             if not path:  # drive listing
-                return sorted(entries, key=NATURAL_SORT)
+                return sorted(entries, key=NATURAL_SORT), entries
 
-            visible = [e for e in entries if not e.attributes & mask]
+            if system_mask:  # not part of the H toggle
+                entries = [e for e in entries if not e.attributes & system_mask]
+            visible = entries
+            if hidden_mask:
+                visible = [e for e in visible if not e.attributes & hidden_mask]
             if sidebar:
                 visible = sidebar.visible(path, visible)
             if hidden_match:
                 normcase = os.path.normcase
                 visible = [e for e in visible if not hidden_match(normcase(e.name))]
-            return sorted(visible, key=sortfunc)
+            return sorted(visible, key=sortfunc), entries
 
         return scan
 
@@ -929,6 +964,22 @@ def format_size_short(num_bytes: int) -> str:
         size /= 1024.0
         unit += 1
     return f'{int(size + 0.5)}{units[unit]}'
+
+
+def empty_note(hidden: int) -> str:
+    """Note for a directory without visible entries."""
+    return f'{hidden} hidden' if hidden else 'empty'
+
+
+def format_hidden_hint(hidden: list[EntryInfo]) -> str:
+    """E.g. (4 files hidden - press H to show), or entries if mixed."""
+    kinds = {e.is_dir for e in hidden}
+    if len(kinds) > 1:
+        what = 'entries'
+    else:
+        what = 'folder' if True in kinds else 'file'
+        what += '' if len(hidden) == 1 else 's'
+    return f'({len(hidden)} {what} hidden - press H to show)'
 
 
 @lru_cache(maxsize=32)

@@ -359,6 +359,10 @@ of the jump point.
 FileBrowser respects Sublime’s `folder_exclude_patterns` and `file_exclude_patterns`.
 Press <kbd>H</kbd> to show hidden and excluded items, or press it again to hide them.
 
+FileBrowser tells you when hiding leaves a listing without files: an expanded folder
+says `<3 hidden>` instead of `<empty>`, and the listing itself ends with a line such as
+`(4 files hidden - press H to show)`.
+
 If your project folders overlap, FileBrowser keeps using the rules of the folder you’re
 browsing. Open a path directly, and it uses the innermost project folder that contains it.
 
@@ -483,7 +487,7 @@ orange in just one scheme and leave Breakers following its gutter:
 Use the scheme filename without its extension, or `"*"` for all schemes.
 
 Available keys are `file`, `directory`, `file_stats`, `directory_stats`,
-`symbol`, `rename`, `marked`, `copied`, `cut`, `modified`, `untracked` and
+`symbol`, `rename`, `hint`, `marked`, `copied`, `cut`, `modified`, `untracked` and
 `colorblind`. Use
 a hex color such as `#f80`, or borrow a foreground from the active scheme:
 `"modified": "scope(markup.changed)"`. Sublime resolves the scope normally,

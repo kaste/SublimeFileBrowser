@@ -109,6 +109,7 @@
   //    `directory_stats`,
   //    `symbol`,
   //    `rename`,
+  //    `hint`,
   //    `marked`,
   //    `copied`,
   //    `cut`,

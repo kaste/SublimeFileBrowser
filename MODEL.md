@@ -38,6 +38,8 @@ It contains:
 - `PARENT_SYM` for the parent link line (when the parent link is shown).
 - Absolute paths for each visible entry.
 - Directory entries use a trailing `os.sep`, file entries do not.
+- An empty string for the closing hint line, e.g.
+  `(4 files hidden - press H to show)`, when there is one.
 
 The index is the source of truth for visibility (e.g., "is this folder visible
 in this view?").
