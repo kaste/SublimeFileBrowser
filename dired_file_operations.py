@@ -3,6 +3,7 @@
 '''This module contains all commands for operations with files:
     create, delete, rename, copy, and move
 '''
+from __future__ import annotations
 
 import os
 import shutil
@@ -17,7 +18,7 @@ from sublime_plugin import TextCommand
 from .common import (
     DiredBaseCommand, display_path_separator, relative_path, emit_event,
     NT, PARENT_SYM, RENAME_SYNTAX)
-from .lib.rename import plan_renames, rename_no_replace
+from .lib.rename import RenameMove, plan_renames, rename_no_replace
 from . import prompt
 from .busy_spinner import busy_indicator
 
@@ -212,71 +213,102 @@ class dired_rename_commit(TextCommand, DiredBaseCommand):
             self.view.run_command('dired_rename_cancel')
             return
 
-        before = self.view.settings().get('rename')
-        self.load_index()
-        if self.view.rowcol(self.view.size())[0] + 1 != len(self.index):
-            return sublime.error_message('You cannot add or remove lines')
-
-        after = []
-        expanded = {}  # Original relative directory -> final expanded directory.
-        for row, entry in enumerate(self.index):
-            if not entry or entry == PARENT_SYM:
-                continue
-            point = self.view.text_point(row, 0)
-            line = self.view.line(point)
-            kind = 'directory' if entry.endswith(os.sep) else 'file'
-            if not self.view.match_selector(point, 'dired.item.' + kind):
-                return sublime.error_message('Keep the entry icon before the name')
-            start = self._get_name_point(line)
-            name = self.view.substr(Region(start, line.b))
-            if kind == 'directory' and name.endswith(('/', os.sep)):
-                name = name[:-1]
-            drive_root = not basename(entry.rstrip(os.sep))
-            if drive_root and name != entry.rstrip(os.sep):
-                return sublime.error_message('You cannot rename a disk')
-            if (name in ('', '.', '..') or '\0' in name
-                    or not drive_root and basename(name) != name):
-                return sublime.error_message('Enter a single file or directory name')
-            old = before[len(after)].rstrip(os.sep)
-            new = name if drive_root else join(dirname(old), name)
-            if kind == 'directory':
-                new += os.sep
-                if self.view.substr(start - 2) == '▾':
-                    # Parents precede children in the index. Disk operations
-                    # still need the old parent until its children are renamed.
-                    parent = dirname(old)
-                    expanded[old] = join(expanded.get(parent, parent), name)
-            after.append(new)
-
         root = self.get_path()
+        try:
+            before, after, expanded = self.read_edits()
+        except EditRefused as error:
+            return sublime.error_message(str(error))
+
         try:
             moves = plan_renames(root, before, after)
         except (ValueError, OSError) as error:
             return sublime.error_message(f'FileBrowser Rename: {error}')
 
-        to_expand = [join(root, directory) + os.sep for directory in expanded.values()]
-        for count, (source, target, editor_parent) in enumerate(moves):
-            try:
-                rename_no_replace(source, target)
-            except OSError as error:
-                message = f'Could not rename {source} → {target}:\n{error}'
-                if not count:
-                    return sublime.error_message(message)
-                sublime.error_message(
-                    f'{message}\n\nStopped after {count} completed moves. '
-                    'Review the console for their paths before continuing.')
-                to_expand = []
-                break
-            print(f'FileBrowser rename: {source} → {target}')
-            retarget(join(editor_parent, basename(source)),
-                     join(editor_parent, basename(target)), self.view.window())
+        done, error = apply_moves(moves, self.view.window())
+        if error and not done:
+            return sublime.error_message(error)  # Keep the edits to correct.
+        if error:
+            sublime.error_message(
+                f'{error}\n\nStopped after {done} completed moves. '
+                'Review the console for their paths before continuing.')
+            expanded = []
 
         if not moves:
             sublime.status_message('Exit rename mode, no changes')
         self.view.settings().erase('rename')
         self.view.settings().set('dired_rename_mode', False)
         emit_event('watch_view', self.view.id())
+        to_expand = [join(root, directory) + os.sep for directory in expanded]
         self.view.run_command('dired_rescan', {'to_expand': to_expand})
+
+    def read_edits(self) -> tuple[list[str], list[str], list[str]]:
+        """Return the relative paths before and after the edits.
+
+        The third list holds the final relative paths of expanded directories.
+        """
+        before = self.view.settings().get('rename')
+        self.load_index()
+        if self.view.rowcol(self.view.size())[0] + 1 != len(self.index):
+            raise EditRefused('You cannot add or remove lines')
+
+        after = []
+        expanded = {}  # Original relative directory -> final expanded directory.
+        for row, entry in enumerate(self.index):
+            if not entry or entry == PARENT_SYM:
+                continue
+            name, is_expanded = self.edited_name(row, entry)
+            old = before[len(after)].rstrip(os.sep)
+            drive_root = not basename(old)
+            new = name if drive_root else join(dirname(old), name)
+            if entry.endswith(os.sep):
+                new += os.sep
+            if is_expanded:
+                # Parents precede children in the index. Disk operations
+                # still need the old parent until its children are renamed.
+                parent = dirname(old)
+                expanded[old] = join(expanded.get(parent, parent), name)
+            after.append(new)
+
+        return before, after, list(expanded.values())
+
+    def edited_name(self, row: int, entry: str) -> tuple[str, bool]:
+        """Return the name typed for `entry` and whether it is expanded."""
+        point = self.view.text_point(row, 0)
+        line = self.view.line(point)
+        kind = 'directory' if entry.endswith(os.sep) else 'file'
+        if not self.view.match_selector(point, 'dired.item.' + kind):
+            raise EditRefused('Keep the entry icon before the name')
+
+        start = self._get_name_point(line)
+        name = self.view.substr(Region(start, line.b))
+        if kind == 'directory' and name.endswith(('/', os.sep)):
+            name = name[:-1]
+
+        drive_root = not basename(entry.rstrip(os.sep))
+        if drive_root and name != entry.rstrip(os.sep):
+            raise EditRefused('You cannot rename a disk')
+        if (name in ('', '.', '..') or '\0' in name
+                or not drive_root and basename(name) != name):
+            raise EditRefused('Enter a single file or directory name')
+
+        return name, kind == 'directory' and self.view.substr(start - 2) == '▾'
+
+
+class EditRefused(Exception):
+    """The Rename buffer cannot be read as a set of new names."""
+
+
+def apply_moves(moves: list[RenameMove], window) -> tuple[int, str]:
+    """Run `moves` in order. Return how many completed and why it stopped."""
+    for count, (source, target, editor_parent) in enumerate(moves):
+        try:
+            rename_no_replace(source, target)
+        except OSError as error:
+            return count, f'Could not rename {source} → {target}:\n{error}'
+        print(f'FileBrowser rename: {source} → {target}')
+        retarget(join(editor_parent, basename(source)),
+                 join(editor_parent, basename(target)), window)
+    return len(moves), ''
 
 
 def retarget(a, b, window=None):
