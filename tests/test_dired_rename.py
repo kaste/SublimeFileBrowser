@@ -311,6 +311,41 @@ class DiredRenameTest(DeferrableViewTestCase):
             self.assertEqual(self.view.substr(sublime.Region(0, self.view.size())), buffer)
             self.view.run_command('dired_rename_cancel')
 
+    def test_edit_extensions_in_a_listing_filtered_by_extension(self):
+        with tempfile.TemporaryDirectory() as root:
+            for name in ('one.txt', 'two.txt', 'one.md'):
+                Path(root, name).write_text(name)
+            self.view.assign_syntax(BROWSE_SYNTAX)
+            settings = self.view.settings()
+            settings.set('dired_autorefresh', False)
+            retarget_dired_view(self.view, root, goto='one.txt')
+            self.view.run_command('dired_filter_by_extension')
+            self.assertNotIn(str(Path(root, 'one.md')), settings.get('dired_index'))
+            self.view.run_command('dired_rename')
+
+            def change_extensions(old, new):
+                index = settings.get('dired_index')
+                self.view.sel().clear()
+                for name in ('one.txt', 'two.txt'):
+                    row = index.index(str(Path(root, name)))
+                    self.view.sel().add(self.view.line(self.view.text_point(row, 0)).b)
+                operations.protect_rename_layout(self.view)
+                for _ in old:
+                    self.view.run_command('left_delete')
+                self.view.run_command('insert', {'characters': new})
+
+            change_extensions('txt', 'md')
+            with mock.patch.object(sublime, 'error_message') as error:
+                self.view.run_command('dired_rename_commit')
+            self.assertIn('Destination already exists', error.call_args.args[0])
+            self.assertTrue(settings.get('dired_rename_mode'))
+
+            change_extensions('md', 'rst')
+            self.view.run_command('dired_rename_commit')
+            self.assertFalse(settings.get('dired_rename_mode'))
+            self.assertEqual({p.name: p.read_text() for p in Path(root).iterdir()},
+                             {'one.rst': 'one.txt', 'two.rst': 'two.txt', 'one.md': 'one.md'})
+
     def enter(self, root, goto, expand=()):
         self.view.assign_syntax(BROWSE_SYNTAX)
         self.view.settings().set('dired_autorefresh', False)
