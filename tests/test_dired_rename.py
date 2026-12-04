@@ -296,6 +296,40 @@ class DiredRenameTest(DeferrableViewTestCase):
             self.view.run_command('dired_rename_cancel')
             self.assertEqual(self.view.get_regions(operations.CHANGED_NAMES), [])
 
+    def test_annotate_only_rows_commit_would_refuse(self):
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, 'folder').mkdir()
+            for name in ('folder/child', 'a', 'b', 'c', 'd'):
+                Path(root, name).touch()
+            self.enter(root, 'a', expand=[str(Path(root, 'folder')) + os.sep])
+            self.view.run_command('insert', {'characters': 'x'})
+            self.assertEqual(self.refused(), {})
+
+            self.type_name('b', '')
+            self.type_name('c', 'xa')
+            self.type_name('d', 'e/f')
+            self.go_to('child')
+            self.view.run_command('swap_line_up')
+            self.assertEqual(self.refused(), {
+                self.row_of('child'): 'moved to another folder',
+                self.row_of('xa'): 'duplicate name',
+                self.row_of('xa', last=True): 'duplicate name',
+                self.row_of(''): 'empty name',
+                self.row_of('e/f'): 'not a single name',
+            })
+
+            self.view.run_command('dired_rename_cancel')
+            self.assertEqual(self.view.get_regions(operations.REFUSED_ROWS), [])
+
+    def test_annotate_the_row_a_cut_row_collapsed_into(self):
+        with tempfile.TemporaryDirectory() as root:
+            for name in ('a', 'b'):
+                Path(root, name).touch()
+            self.enter(root, 'a')
+            self.view.run_command('cut')
+            self.assertEqual(self.refused(), {self.row_of('b'): 'a row was cut here'})
+            self.view.run_command('dired_rename_cancel')
+
     def test_opening_a_folder_in_a_rename_view_only_focuses_it(self):
         with tempfile.TemporaryDirectory() as root:
             Path(root, 'a').touch()
@@ -356,3 +390,33 @@ class DiredRenameTest(DeferrableViewTestCase):
 
     def line(self, row):
         return self.view.substr(self.view.line(self.view.text_point(row, 0)))
+
+    def refused(self):
+        """Map the row of each annotated name to its reason."""
+        entries = self.view.settings().get('rename')['entries']
+        names = operations.shown_names(self.view, entries)
+        refused = operations.refused_rows(self.view, entries, names)
+        self.assertEqual(self.view.get_regions(operations.REFUSED_ROWS),
+                         [name for name, _ in refused])
+        return {self.view.rowcol(name.a)[0]: reason for name, reason in refused}
+
+    def row_of(self, name, last=False):
+        rows = [
+            row
+            for row in range(self.view.rowcol(self.view.size())[0] + 1)
+            if (prefix := operations.RENAME_ROW_PREFIX.match(self.line(row)))
+            and self.line(row)[prefix.end():] == name
+        ]
+        return rows[-1 if last else 0]
+
+    def go_to(self, name):
+        line = self.view.line(self.view.text_point(self.row_of(name), 0))
+        self.view.sel().clear()
+        self.view.sel().add(line.b)
+
+    def type_name(self, name, new_name):
+        line = self.view.line(self.view.text_point(self.row_of(name), 0))
+        self.view.sel().clear()
+        self.view.sel().add(sublime.Region(line.b - len(name), line.b))
+        self.view.run_command('left_delete')
+        self.view.run_command('insert', {'characters': new_name})

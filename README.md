@@ -211,7 +211,8 @@ Press <kbd>s</kbd> to summon "Find in Files…" panel — if you've marked some 
 ### Rename Mode
 The rename command puts the view into **rename mode**. The view is made editable so files can be
 renamed directly in the view using all of your SublimeText tools: multiple cursors, search and
-replace, etc. Edited names are outlined.
+replace, etc. Edited names are outlined; a row that
+cannot be applied, e.g. an empty name, gets a red bar at the right edge.
 
 After you are done with editing press <kbd>enter</kbd> to commit your changes or <kbd>escape</kbd>
 to cancel them.

@@ -10,6 +10,7 @@ import re
 import shutil
 import itertools
 import threading
+from collections import defaultdict
 from os.path import basename, dirname, isdir, isfile, exists, join
 
 import sublime
@@ -330,12 +331,9 @@ class dired_rename_commit(TextCommand, DiredBaseCommand):
         if kind == 'directory' and name.endswith(('/', os.sep)):
             name = name[:-1]
 
-        drive_root = not basename(entry.rstrip(os.sep))
-        if drive_root and name != entry.rstrip(os.sep):
-            raise EditRefused('You cannot rename a disk')
-        if (name in ('', '.', '..') or '\0' in name
-                or not drive_root and basename(name) != name):
-            raise EditRefused('Enter a single file or directory name')
+        if name_problem(entry, name):
+            raise EditRefused('You cannot rename a disk' if is_drive(entry)
+                              else 'Enter a single file or directory name')
 
         return name, kind == 'directory' and self.view.substr(start - 2) == '▾'
 
@@ -349,6 +347,7 @@ def leave_rename_mode(view: sublime.View) -> None:
     for key in range(len((settings.get('rename') or {}).get('entries', []))):
         view.erase_regions(entry_key(key))
     view.erase_regions(CHANGED_NAMES)
+    view.erase_regions(REFUSED_ROWS)
     settings.erase('rename')
     settings.set('dired_rename_mode', False)
     emit_event('watch_view', view.id())
@@ -363,7 +362,22 @@ def listed_name(entry: str) -> str:
     return basename(stem) or stem  # A drive keeps its full name, e.g. C:
 
 
-def tree_parents(order, indents: list[int]) -> dict[int, int | None]:
+def is_drive(entry: str) -> bool:
+    return not basename(entry.rstrip(os.sep))
+
+
+def name_problem(entry: str, name: str) -> str:
+    """Say why `name` cannot replace the name of `entry`, if it cannot."""
+    if is_drive(entry):
+        return '' if name == entry.rstrip(os.sep) else 'a disk keeps its name'
+    if not name:
+        return 'empty name'
+    if name in ('.', '..') or '\0' in name or basename(name) != name:
+        return 'not a single name'
+    return ''
+
+
+def tree_parents(order, indents) -> dict[int, int | None]:
     """Map each entry to the one it is nested under when shown in `order`."""
     parents = {}
     stack: list[int] = []
@@ -409,17 +423,47 @@ class DiredRenameLayout(EventListener):
 
     def on_modified(self, view):
         if view.settings().get('dired_rename_mode'):
-            mark_changed_names(view)
+            mark_edits(view)
 
 
-def mark_changed_names(view: sublime.View) -> None:
-    """Outline each name that differs from its listed name."""
+def mark_edits(view: sublime.View) -> None:
+    """Outline each edited name, and annotate each row commit would refuse."""
     entries = (view.settings().get('rename') or {}).get('entries', [])
-    names = []
+    names = shown_names(view, entries)
+    changed = [
+        name
+        for key, (name, typed) in names.items()
+        if typed != listed_name(entries[key])
+    ]
+    # An emptied name is drawn as a bar.
+    view.add_regions(CHANGED_NAMES, changed, scope='dired.renamed',
+                     flags=sublime.DRAW_NO_FILL | sublime.DRAW_EMPTY)
+
+    # A blank annotation draws just a bar at the right edge; the reasons
+    # stay unsaid for now.
+    refused = refused_rows(view, entries, names)
+    style = view.style_for_scope('dired.renamed')
+    view.add_regions(
+        REFUSED_ROWS, [name for name, _ in refused], scope='dired.renamed',
+        flags=sublime.DRAW_NO_FILL | sublime.DRAW_NO_OUTLINE,
+        annotations=['&nbsp;'] * len(refused),
+        annotation_color=style.get('background') or style['foreground'])
+
+
+CHANGED_NAMES = 'dired_rename_changed_names'
+REFUSED_ROWS = 'dired_rename_refused_rows'
+
+
+def shown_names(view: sublime.View, entries: list[str]) -> dict[int, tuple[Region, str]]:
+    """Map each entry key to its name region and the name typed there.
+
+    Leaves out entries whose row commit cannot find or read; it says so.
+    """
+    names = {}
     for key, entry in enumerate(entries):
         anchor = view.get_regions(entry_key(key))
         if not anchor:
-            continue  # Commit reports a row it cannot find or read.
+            continue
         line = view.line(anchor[0].a)
         prefix = RENAME_ROW_PREFIX.match(view.substr(line))
         if not prefix:
@@ -429,15 +473,47 @@ def mark_changed_names(view: sublime.View) -> None:
         typed = view.substr(name)
         if entry.endswith(os.sep) and typed.endswith(('/', os.sep)):
             typed = typed[:-1]
-        if typed != listed_name(entry):
-            names.append(name)
-
-    # An emptied name is drawn as a bar.
-    view.add_regions(CHANGED_NAMES, names, scope='dired.renamed',
-                     flags=sublime.DRAW_NO_FILL | sublime.DRAW_EMPTY)
+        names[key] = name, typed
+    return names
 
 
-CHANGED_NAMES = 'dired_rename_changed_names'
+def refused_rows(
+    view: sublime.View, entries: list[str], names: dict[int, tuple[Region, str]]
+) -> list[tuple[Region, str]]:
+    """Return the name of each row commit would refuse, with the reason."""
+    reasons = {
+        key: problem
+        for key, (_, typed) in names.items()
+        if (problem := name_problem(entries[key], typed))
+    }
+
+    def refuse(keys, reason):
+        for key in keys:
+            reasons.setdefault(key, reason)
+
+    # A cut row's anchor collapses into the row that follows.
+    by_row = defaultdict(list)
+    for key, (name, _) in names.items():
+        by_row[name.a].append(key)
+    refuse((key for keys in by_row.values() if len(keys) > 1 for key in keys),
+           'a row was cut here')
+
+    by_name = defaultdict(list)
+    for key, (_, typed) in names.items():
+        parent = dirname(entries[key].rstrip(os.sep))
+        by_name[parent, os.path.normcase(typed)].append(key)
+    refuse((key for keys in by_name.values() if len(keys) > 1 for key in keys),
+           'duplicate name')
+
+    indents = {key: name.a - view.line(name.a).a - 2 for key, (name, _) in names.items()}
+    listed = tree_parents(sorted(names), indents)
+    shown = tree_parents(sorted(names, key=lambda key: names[key][0].a), indents)
+    refuse((key for key in names if listed[key] != shown[key]),
+           'moved to another folder')
+
+    # Rows sharing a line show one reason; annotations follow region order.
+    rows = {names[key][0].a: (names[key][0], reason) for key, reason in reasons.items()}
+    return [rows[point] for point in sorted(rows)]
 
 
 def protect_rename_layout(view: sublime.View) -> None:
