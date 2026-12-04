@@ -10,6 +10,9 @@ import sublime
 
 from .lib.utils import directory_key
 
+# os.path.normcase folds case only on Windows.
+FOLD_CASE = os.name == 'nt'
+
 
 class SidebarExcludes:
     """Read settings once per listing, not once per entry in a recursive walk."""
@@ -32,13 +35,17 @@ class SidebarExcludes:
             self.folder_patterns + _patterns(folder, 'folder_exclude_patterns')
         )
         file_patterns = self.file_patterns + _patterns(folder, 'file_exclude_patterns')
-        folder_match = _compile_patterns(folder_patterns, root, is_dir=True)
-        file_match = _compile_patterns(file_patterns, root, is_dir=False)
+        folder_name, folder_path = _compile_patterns(folder_patterns, root, is_dir=True)
+        file_name, file_path = _compile_patterns(file_patterns, root, is_dir=False)
         path = _pattern_path(directory)
 
+        # This runs for every entry of a deep walk, so keep it flat.
         def excludes(name: str, is_dir: bool) -> bool:
-            matcher = folder_match if is_dir else file_match
-            return matcher(path, os.path.normcase(name))
+            if FOLD_CASE:
+                name = name.lower()
+            if is_dir:
+                return folder_name(name) or bool(folder_path and folder_path(path + name))
+            return file_name(name) or bool(file_path and file_path(path + name))
 
         return excludes
 
@@ -117,30 +124,56 @@ def _patterns(settings, key: str) -> tuple[str, ...]:
 @lru_cache(maxsize=256)
 def _compile_patterns(
     patterns: tuple[str, ...], root: str | None, *, is_dir: bool
-) -> _Matcher:
+) -> tuple[Callable[[str], bool], Callable[[str], object] | None]:
+    """Return a test for the entry's name, and a search in its full path.
+
+    Most patterns are plain names; only the rest has to see the full path.
+    """
     parsed = [
         pattern
         for pattern in map(_parse_pattern, patterns)
         if pattern and (pattern.start != 'project' or root is not None)
     ]
-    names = [_glob(p.body, star='[^/]*') for p in parsed if p.start == 'name']
+    names = [p.body for p in parsed if p.start == 'name']
     paths = [
         _pattern_regex(p, root, is_dir=is_dir)
         for p in parsed
         if p.start != 'name'
     ]
-    return _Matcher(_union(names), _union(paths))
+    path_regex = _union(paths)
+    return _name_test(names), path_regex.search if path_regex else None
 
 
-class _Matcher(NamedTuple):
-    """Most patterns are plain names; only the rest has to see the full path."""
-    names: re.Pattern | None
-    paths: re.Pattern | None
+def _name_test(globs: list[str]) -> Callable[[str], bool]:
+    # Typical names are literal (.git) or one star at either end (*.pyc,
+    # .Trash-*): set lookups and str methods are much faster than a regex.
+    exact, prefixes, suffixes, rest = set(), [], [], []
+    for glob in globs:
+        glob = re.sub(r'\*+', '*', glob)
+        head, star, tail = glob.partition('*')
+        if '?' in glob or '*' in tail or (head and tail):
+            rest.append(glob)
+        elif not star:
+            exact.add(glob)
+        elif head:
+            prefixes.append(head)
+        else:
+            suffixes.append(tail)
 
-    def __call__(self, directory: str, name: str) -> bool:
-        if self.names and self.names.fullmatch(name):
-            return True
-        return bool(self.paths and self.paths.search(directory + name))
+    names = frozenset(exact)
+    starts, ends = tuple(prefixes), tuple(suffixes)
+    regex = _union([_glob(glob, star='[^/]*') for glob in rest])
+    fullmatch = regex.fullmatch if regex else None
+
+    def matches(name: str) -> bool:
+        return (
+            name in names
+            or name.endswith(ends)
+            or name.startswith(starts)
+            or bool(fullmatch and fullmatch(name))
+        )
+
+    return matches
 
 
 def _union(alternatives: list[str]) -> re.Pattern | None:
@@ -160,7 +193,7 @@ class _Pattern(NamedTuple):
 
 
 def _parse_pattern(pattern: str) -> _Pattern | None:
-    if os.name == 'nt':  # as os.path.normcase, which folds case only there
+    if FOLD_CASE:
         pattern = pattern.lower()
 
     if pattern.startswith('//'):
