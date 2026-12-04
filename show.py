@@ -4,7 +4,9 @@ import sublime
 
 from .lib.utils import directory_key
 from .sidebar_excludes import project_root_for_path, resolve_project_root
-from .common import first, set_proper_scheme, calc_width, get_group, history_push
+from .common import (
+    DiredBaseCommand, first, set_proper_scheme, calc_width, get_group, history_push
+)
 SYNTAX_EXTENSION = '.sublime-syntax'
 
 
@@ -47,7 +49,23 @@ def retarget_dired_view(
     view.settings().set('dired_rename_mode', False)
     if expanded is not None:
         view.settings().set('dired_expanded_paths', expanded)
+    if reset_sels:
+        show_hidden_if_nothing_else(view, path)
     view.run_command('dired_refresh', {'goto': goto, 'reset_sels': reset_sels})
+
+
+def show_hidden_if_nothing_else(view: sublime.View, path: str) -> None:
+    """Turn on H when entering a folder whose entries are all hidden.
+
+    Going to __pycache__ on purpose should not end in an empty listing.
+    """
+    settings = view.settings()
+    if settings.get('dired_show_hidden_files', True) or path == 'ThisPC\\':
+        return
+    listing = DiredBaseCommand()
+    listing.view = view
+    if listing.hidden_in_empty(path):
+        settings.set('dired_show_hidden_files', True)
 
 
 def get_or_create_group_for_dired(window, view, other_group):

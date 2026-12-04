@@ -361,7 +361,9 @@ Press <kbd>H</kbd> to show hidden and excluded items, or press it again to hide 
 
 FileBrowser tells you when hiding leaves a listing without files: an expanded folder
 says `<3 hidden>` instead of `<empty>`, and the listing itself ends with a line such as
-`(4 files hidden - press H to show)`.
+`(4 files hidden - press H to show)`. When you open a folder whose entries are all
+hidden, like `__pycache__`, or go up from a folder that is hidden in its parent,
+FileBrowser turns <kbd>H</kbd> on for you.
 
 If your project folders overlap, FileBrowser keeps using the rules of the folder you’re
 browsing. Open a path directly, and it uses the innermost project folder that contains it.

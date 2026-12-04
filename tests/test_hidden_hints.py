@@ -39,6 +39,39 @@ class HiddenHintsTest(DeferrableTestCase):
                 if hint:
                     self.assertEqual(self.settings.get('dired_index')[-1], '')
 
+    def test_entering_a_folder_whose_entries_are_all_hidden_shows_them(self):
+        self.tree('__pycache__/a.pyc', '__pycache__/b.pyc', 'keep.py')
+        pycache = self.root / '__pycache__'
+        retarget_dired_view(self.view, str(self.root))
+        self.assertFalse(self.settings.get('dired_show_hidden_files'))
+
+        retarget_dired_view(self.view, str(pycache))
+        self.assertTrue(self.settings.get('dired_show_hidden_files'))
+        self.assertIn(str(pycache / 'a.pyc'), self.settings.get('dired_index'))
+
+        # Hiding them again on purpose sticks, and says what is hidden.
+        self.view.run_command('dired_toggle_hidden_files')
+        self.assertFalse(self.settings.get('dired_show_hidden_files'))
+        hints = [self.view.substr(r) for r in self.hint_regions()]
+        self.assertEqual(hints, ['(2 files hidden - press H to show)'])
+
+    def test_going_up_from_a_hidden_folder_shows_it_in_the_parent(self):
+        self.tree('__pycache__/a.pyc', 'keep.py', 'other/')
+        pycache = self.root / '__pycache__'
+        retarget_dired_view(self.view, str(pycache))
+        self.settings.set('dired_show_hidden_files', False)
+
+        self.view.run_command('dired_up')
+        self.assertEqual(self.settings.get('dired_path'), str(self.root) + os.sep)
+        self.assertTrue(self.settings.get('dired_show_hidden_files'))
+        self.assertEqual(self.selected(), str(pycache) + os.sep)
+
+        # Leaving a visible folder leaves the setting alone.
+        self.settings.set('dired_show_hidden_files', False)
+        retarget_dired_view(self.view, str(self.root / 'other'))
+        self.view.run_command('dired_up')
+        self.assertFalse(self.settings.get('dired_show_hidden_files'))
+
     def setUp(self):
         super().setUp()
         tmp = tempfile.TemporaryDirectory()
@@ -78,3 +111,7 @@ class HiddenHintsTest(DeferrableTestCase):
 
     def hint_regions(self):
         return self.view.find_by_selector('comment.hint.dired')
+
+    def selected(self):
+        row = self.view.rowcol(self.view.sel()[0].b)[0]
+        return self.settings.get('dired_index')[row]

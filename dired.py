@@ -1262,7 +1262,11 @@ class dired_up(TextCommand, DiredBaseCommand):
 
         view_for_reuse = (self.view if reuse_view() else None)
         goto = basename(path.rstrip(os.sep)) or path
-        show(
+        # Otherwise the cursor can't land on the folder we came from.
+        reveal = self.hidden_in(parent, goto)
+        if reveal and view_for_reuse:
+            s.set('dired_show_hidden_files', True)
+        view = show(
             self.view.window(),
             parent,
             reuse_view=view_for_reuse,
@@ -1270,6 +1274,19 @@ class dired_up(TextCommand, DiredBaseCommand):
             goto=goto,
             record_history=True,
         )
+        if reveal and view and view != self.view:
+            if not view.settings().get('dired_show_hidden_files', True):
+                view.settings().set('dired_show_hidden_files', True)
+                view.run_command('dired_refresh', {'goto': goto})
+
+    def hidden_in(self, parent: str, name: str) -> bool:
+        if parent == 'ThisPC\\':
+            return False
+        if self.view.settings().get('dired_show_hidden_files', True):
+            return False
+        names, error = self.list_directory(parent)
+        visible = {os.path.normcase(n) for n in names}
+        return not error and os.path.normcase(name) not in visible
 
 
 class dired_goto(TextCommand, DiredBaseCommand):
