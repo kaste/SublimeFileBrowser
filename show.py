@@ -2,7 +2,8 @@ from __future__ import annotations
 import os
 import sublime
 
-from .sidebar_excludes import directory_key, project_root_for_path, resolve_project_root
+from .lib.utils import directory_key
+from .sidebar_excludes import project_root_for_path, resolve_project_root
 from .common import first, set_proper_scheme, calc_width, get_group, history_push
 SYNTAX_EXTENSION = '.sublime-syntax'
 

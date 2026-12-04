@@ -8,6 +8,8 @@ from typing import Callable, Iterable, NamedTuple
 
 import sublime
 
+from .lib.utils import directory_key
+
 
 class SidebarExcludes:
     """Read settings once per listing, not once per entry in a recursive walk."""
@@ -103,11 +105,6 @@ def _folder_settings(window: sublime.Window | None) -> dict[str, dict]:
             path = os.path.join(os.path.dirname(project), path)
         folders[directory_key(path)] = folder
     return folders
-
-
-def directory_key(path: str) -> str:
-    # The trailing separator makes containment tests component-aware, even at drive roots.
-    return os.path.join(os.path.normcase(os.path.normpath(path)), '')
 
 
 def _patterns(settings, key: str) -> tuple[str, ...]:
