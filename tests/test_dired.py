@@ -216,8 +216,10 @@ class UnavailableItemTest(unittest.TestCase):
                 self.skipTest(str(error))
             self.assertEqual(dired.unavailable_item_message(link), 'Symlink target does not exist')
             self.assertEqual(dired.unavailable_item_message(missing), 'File does not exist (missing)')
-            self.assertEqual(common.DiredBaseCommand().walkdir(link + os.sep),
-                             ([], 'Symlink target does not exist'))
+            command = common.DiredBaseCommand()
+            command.view = mock.Mock()
+            command.view.settings.return_value = {}
+            self.assertEqual(command.walkdir(link + os.sep), ([], 'Symlink target does not exist'))
             entry, = common._do_scandir(root)
             self.assertEqual(entry.is_dir, common.NT)
             self.assertEqual(existing_directories([link + os.sep]), [link + os.sep] if common.NT else [])

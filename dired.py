@@ -13,7 +13,9 @@ from sublime_plugin import EventListener, WindowCommand, TextCommand
 from .common import (
     DiredBaseCommand, ListingItem, calc_width, display_path, emit_event, get_group, hijack_window,
     history_replace, set_proper_scheme, NT, PARENT_SYM, active_filter_query, filter_entries,
-    listings, sync_view_watches, filter_snapshots, path_error, is_windows_directory_link)
+    listings, sync_view_watches, filter_snapshots, path_error, is_windows_directory_link,
+    empty_note)
+from .sidebar_excludes import project_root_for_path, resolve_project_root
 from . import prompt
 from .show import show, create_dired_view, retarget_dired_view
 from .jumping import jump_names
@@ -99,7 +101,7 @@ class dired(WindowCommand):
                 path, goto = self._fallback_path(), ''
 
             elif project:
-                path = self._best_root_for_fpath(fpath)
+                path = resolve_project_root(self.window, dirname(fpath))
                 if path:
                     goto = os.path.relpath(fpath, path)
                 else:
@@ -166,19 +168,13 @@ class dired(WindowCommand):
             return folders[0]
         return os.path.expanduser('~')
 
-    def _best_root_for_fpath(self, fpath):
-        folders = self.window.folders()
-        for f in folders:
-            # e.g. ['/a', '/aa'], to open '/aa/f' we need '/aa/'
-            if fpath.startswith(''.join([f, os.sep])):
-                return f
-
     def _show_folder(self, index, folders, single_pane, other_group):
         if index != -1:
             path = folders[index]
             view = show(
                 self.window,
                 path,
+                project_root=path if path in self.window.folders() else None,
                 single_pane=single_pane,
                 other_group=other_group,
                 record_history=True,
@@ -382,10 +378,20 @@ class dired_refresh(TextCommand, DiredBaseCommand):
         self.update_status(refresh=True)
         self.index = new_index
         items = self.correcting_index(path, lines)
+        root_files = any(not e.is_dir for e in entries if e.depth == 0)
+        if path and not root_files and not directory_prefix:
+            hint = self.hidden_hint(path)
+            if hint:
+                items.append(hint)
+                self.index.append('')
         self.write(edit, items)
         if not goto and select_first_match and first_match:
             goto = first_match.full_path
         self.restore_selections(path, goto)
+        if not lines:
+            # Nothing to select; rest on the parent link, not on a hint.
+            parents = self.view.find_by_selector('text.dired dired.item.parent_dir')
+            self._add_sels([Region(parent.a) for parent in parents[:1]])
         self.refresh_mark_highlights()
         self.refresh_clipboard_highlights()
         # Persist expanded paths for future refreshes
@@ -555,6 +561,7 @@ class dired_select(TextCommand, DiredBaseCommand):
                 fqn,
                 reuse_view=self.view,
                 goto=remembered_child,
+                project_root=project_root_for_path(self.view, fqn),
                 record_history=True,
             )
             return True
@@ -565,7 +572,8 @@ class dired_select(TextCommand, DiredBaseCommand):
 
     def open_item(self, fqn, window, new_view) -> sublime.View | None:
         if isdir(fqn):
-            show(window, fqn, ignore_existing=new_view, record_history=True)
+            show(window, fqn, ignore_existing=new_view, record_history=True,
+                 project_root=project_root_for_path(self.view, fqn))
         elif exists(fqn):  # ignore 'item <error>'
             return window.open_file(fqn, sublime.FORCE_GROUP, group=-1)
         else:
@@ -619,6 +627,7 @@ class dired_preview(dired_select):
             if not target_path:
                 return
 
+            project_root = project_root_for_path(self.view, target_path)
             dired_view = self.view
             will_create_preview_group = window.num_groups() == 1
             group = self._other_group(window, window.active_group())
@@ -635,6 +644,7 @@ class dired_preview(dired_select):
             if (
                 preview_view
                 and preview_view.settings().get('dired_path') == target_path
+                and project_root_for_path(preview_view, target_path) == project_root
                 and preview_view.score_selector(0, "text.dired") > 0
             ):
                 window.focus_view(preview_view)
@@ -666,7 +676,7 @@ class dired_preview(dired_select):
                 "dired_close_empty_preview_pane", close_empty_preview_group)
 
             # Initialize/reuse as dired view rooted at target_path
-            retarget_dired_view(preview_view, target_path)
+            retarget_dired_view(preview_view, target_path, project_root=project_root)
 
             when_loaded(preview_view, lambda: window.focus_view(dired_view))
             return
@@ -777,6 +787,9 @@ class dired_move_horizontal(TextCommand, DiredBaseCommand):
         if not forward:
             return self.move_left()
 
+        if all(self.on_hint(selection) for selection in self.view.sel()):
+            return self.view.run_command('move', {'by': 'characters', 'forward': True})
+
         if any(not selection.empty() for selection in self.view.sel()):
             return self.move_right()
 
@@ -788,6 +801,10 @@ class dired_move_horizontal(TextCommand, DiredBaseCommand):
             self.move_right()
         else:
             self.view.run_command('dired_expand')
+
+    def on_hint(self, selection):
+        line = self.view.line(selection.b)
+        return self.view.match_selector(line.a, 'text.dired comment.hint.dired')
 
     def move_in_header(self, forward):
         first_row = next((row for row, path in enumerate(self.index) if path), None)
@@ -967,7 +984,7 @@ class dired_expand(TextCommand, DiredBaseCommand):
             _base_timestamp,
             indentation_level,
             expanded=True,
-            note=err or ('empty' if not entries else '')
+            note=err or ('' if entries else empty_note(self.hidden_in_empty(path)))
         )
         entries, _ = filter_entries(entries, term, extension, first_match_depth=len(directory_prefix))
         entries = [root_entry] + entries
@@ -1256,13 +1273,31 @@ class dired_up(TextCommand, DiredBaseCommand):
 
         view_for_reuse = (self.view if reuse_view() else None)
         goto = basename(path.rstrip(os.sep)) or path
-        show(
+        # Otherwise the cursor can't land on the folder we came from.
+        reveal = self.hidden_in(parent, goto)
+        if reveal and view_for_reuse:
+            s.set('dired_show_hidden_files', True)
+        view = show(
             self.view.window(),
             parent,
             reuse_view=view_for_reuse,
+            project_root=project_root_for_path(self.view, parent),
             goto=goto,
             record_history=True,
         )
+        if reveal and view and view != self.view:
+            if not view.settings().get('dired_show_hidden_files', True):
+                view.settings().set('dired_show_hidden_files', True)
+                view.run_command('dired_refresh', {'goto': goto})
+
+    def hidden_in(self, parent: str, name: str) -> bool:
+        if parent == 'ThisPC\\':
+            return False
+        if self.view.settings().get('dired_show_hidden_files', True):
+            return False
+        names, error = self.list_directory(parent)
+        visible = {os.path.normcase(n) for n in names}
+        return not error and os.path.normcase(name) not in visible
 
 
 class dired_goto(TextCommand, DiredBaseCommand):
@@ -1273,7 +1308,8 @@ class dired_goto(TextCommand, DiredBaseCommand):
         prompt.start('Goto:', self.view.window(), self.path, self.goto)
 
     def goto(self, path):
-        show(self.view.window(), path, reuse_view=self.view, record_history=True)
+        show(self.view.window(), path, reuse_view=self.view, record_history=True,
+             project_root=project_root_for_path(self.view, path))
 
 
 # MARKING ###########################################################
@@ -1496,11 +1532,59 @@ class dired_collapse_all(TextCommand, DiredBaseCommand):
 
 # OTHER #############################################################
 
-class dired_toggle_hidden_files(TextCommand):
+class dired_toggle_hidden_files(TextCommand, DiredBaseCommand):
     def run(self, edit):
-        show = self.view.settings().get('dired_show_hidden_files', True)
-        self.view.settings().set('dired_show_hidden_files', not show)
+        settings = self.view.settings()
+        show = settings.get('dired_show_hidden_files', True)
+        settings.set('dired_show_hidden_files', not show)
+        snapshot = filter_snapshots.get(self.view.id())
+        if snapshot:
+            snapshot.clear()
+
+        # Stay on the current entry, or the closest one above it that is
+        # still listed; from the parent link or a hint, go to the first entry.
+        # An entry that H just hid is remembered: pressing H again without
+        # moving returns to it.
+        index, row = settings.get('dired_index') or [], self.cursor_row()
+        here_and_above = [p for p in reversed(index[:row + 1]) if is_entry(p)]
+        on_entry = row < len(index) and is_entry(index[row])
+        hidden_from = settings.get('dired_hidden_from') or {}
+        settings.erase('dired_hidden_from')
+        unmoved = hidden_from.get('at') == [self.path, self.cursor_point()]
         self.view.run_command('dired_refresh')
+
+        index, row = settings.get('dired_index') or [], self.cursor_row()
+        if unmoved and hidden_from['entry'] in index:
+            return self.go_to(index, hidden_from['entry'])
+        if on_entry and index[row:row + 1] == here_and_above[:1]:
+            return  # the refresh kept the cursor on its entry
+
+        entries = [p for p in index if is_entry(p)]
+        candidates = here_and_above if on_entry else []
+        target = next((p for p in candidates if p in entries), None)
+        target = target or next(iter(entries), None)
+        if target:
+            self.go_to(index, target)
+        if on_entry:
+            settings.set('dired_hidden_from', {
+                'entry': here_and_above[0],
+                'at': [self.path, self.cursor_point()],
+            })
+
+    def go_to(self, index: list[str], entry: str) -> None:
+        line = self.view.line(self.view.text_point(index.index(entry), 0))
+        self._add_sels([Region(self._get_name_point(line))])
+
+    def cursor_row(self) -> int:
+        return self.view.rowcol(self.cursor_point())[0]
+
+    def cursor_point(self) -> int:
+        selections = self.view.sel()
+        return selections[0].b if selections else 0
+
+
+def is_entry(indexed: str) -> bool:
+    return indexed not in ('', PARENT_SYM)
 
 
 class dired_toggle_system_files(TextCommand):

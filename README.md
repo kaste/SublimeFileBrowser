@@ -356,12 +356,19 @@ When a jump point is opened in *Browse Mode* pressing <kbd>P</kbd> will also do 
 of the jump point.
 
 ### Hidden files
-By default FileBrowser shows the same entries as Sublime’s sidebar (including honoring
-`folder_exclude_patterns`). Unlike the sidebar you can press <kbd>H</kbd> to toggle and show *all*
-files/folders.
+FileBrowser respects Sublime’s `folder_exclude_patterns` and `file_exclude_patterns`.
+Press <kbd>H</kbd> to show hidden and excluded items, or press it again to hide them.
 
+FileBrowser tells you when hiding leaves a listing without files: an expanded folder
+says `<3 hidden>` instead of `<empty>`, and the listing itself ends with a line such as
+`(4 files hidden - press H to show)`. When you open a folder whose entries are all
+hidden, like `__pycache__`, or go up from a folder that is hidden in its parent,
+FileBrowser turns <kbd>H</kbd> on for you.
 
-To start dired with all files showing, set:
+If your project folders overlap, FileBrowser keeps using the rules of the folder you’re
+browsing. Open a path directly, and it uses the innermost project folder that contains it.
+
+To show hidden items by default, set:
 
 ```json
 { "dired_show_hidden_files": true }
@@ -373,17 +380,20 @@ On Windows, to also show "system" Files, set:
 { "dired_show_system_files": true }
 ```
 
-Most system files are also hidden, and a file with both attributes is only shown if both
-settings are on.
+Items with the Windows "hidden" attribute count as hidden, too. Most system files are
+also hidden, and a file with both attributes is only shown if both settings are on.
 
-To add extra hide rules without touching the Sublime setting, use `dired_hidden_files_patterns`:
-
+For extra rules on file **and** directory names use `dired_hidden_files_patterns`.
+This separate FileBrowser setting uses Python `fnmatch` syntax (including `[abc]`):
 
 ```json
 { "dired_hidden_files_patterns": [".*", "__pycache__", "*.pyc"] }
 ```
-Note: On Windows, items with the filesystem attributes "hidden" and/or "system" are always considered hidden.
-That's a deviation from Sublime where the exclude patterns are strictly path operations.
+
+Like Sublime’s sidebar, FileBrowser reads the Sublime exclude patterns from your
+Preferences and from the folder entries of your project. Patterns in a project’s
+`"settings"` or in the FileBrowser settings don’t apply; put FileBrowser-only rules in
+`dired_hidden_files_patterns` instead.
 
 ### VCS integration
 
@@ -479,7 +489,7 @@ orange in just one scheme and leave Breakers following its gutter:
 Use the scheme filename without its extension, or `"*"` for all schemes.
 
 Available keys are `file`, `directory`, `file_stats`, `directory_stats`,
-`symbol`, `rename`, `marked`, `copied`, `cut`, `modified`, `untracked` and
+`symbol`, `rename`, `hint`, `marked`, `copied`, `cut`, `modified`, `untracked` and
 `colorblind`. Use
 a hex color such as `#f80`, or borrow a foreground from the active scheme:
 `"modified": "scope(markup.changed)"`. Sublime resolves the scope normally,

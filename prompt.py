@@ -117,12 +117,12 @@ class dired_complete(TextCommand, DiredBaseCommand):
 
     def get_completions(self, path, prefix):
         '''return tuple (completion(list, may be empty), error(boolean))'''
-        # The input panel isn't the listing: read visibility from the active view.
+        # The input panel isn't the listing: use the active view's tree context.
         window = self.view.window() or sublime.active_window()
         context_view = window.active_view() or self.view
         self.show_hidden = context_view.settings().get('dired_show_hidden_files', True)
         self.show_system = context_view.settings().get('dired_show_system_files', True)
-        dirs, error = self.list_only_dirs(path)
+        dirs, error = self.list_only_dirs(path, context_view=context_view)
         if error:
             sublime.error_message(
                 'FileBrowser:\n\n'

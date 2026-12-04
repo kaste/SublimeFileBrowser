@@ -17,6 +17,10 @@ This file defines FileBrowser's terms and the path and view invariants they use.
 
 - Directory paths include a trailing `os.sep`.
 - File paths do not include a trailing `os.sep`.
+- `dired_project_root`, when present, carries a selected row's project folder
+  context across navigation. It is a case-normalized directory path, not a
+  copy of project settings; it must still be a declared root containing the
+  directory being listed.
 - `dired_path` is the view root and is stored with a trailing `os.sep` for
   normal directories.
 - `dired_path` can be set to the sentinel `ThisPC\\` to represent the drive
@@ -34,6 +38,8 @@ It contains:
 - `PARENT_SYM` for the parent link line (when the parent link is shown).
 - Absolute paths for each visible entry.
 - Directory entries use a trailing `os.sep`, file entries do not.
+- An empty string for the closing hint line, e.g.
+  `(4 files hidden - press H to show)`, when there is one.
 
 The index is the source of truth for visibility (e.g., "is this folder visible
 in this view?").

@@ -2,7 +2,11 @@ from __future__ import annotations
 import os
 import sublime
 
-from .common import first, set_proper_scheme, calc_width, get_group, history_push
+from .lib.utils import directory_key
+from .sidebar_excludes import project_root_for_path, resolve_project_root
+from .common import (
+    DiredBaseCommand, first, set_proper_scheme, calc_width, get_group, history_push
+)
 SYNTAX_EXTENSION = '.sublime-syntax'
 
 
@@ -24,6 +28,7 @@ def retarget_dired_view(
     *,
     goto: str = '',
     expanded=None,
+    project_root: str | None = None,
 ) -> None:
     """Reuse an existing dired view for a new root path.
 
@@ -36,11 +41,31 @@ def retarget_dired_view(
     old_path = view.settings().get('dired_path', '')
     reset_sels = path != old_path
 
+    if project_root:
+        view.settings().set('dired_project_root', directory_key(project_root))
+    else:
+        view.settings().erase('dired_project_root')
     view.settings().set('dired_path', path)
     view.settings().set('dired_rename_mode', False)
     if expanded is not None:
         view.settings().set('dired_expanded_paths', expanded)
+    if reset_sels:
+        show_hidden_if_nothing_else(view, path)
     view.run_command('dired_refresh', {'goto': goto, 'reset_sels': reset_sels})
+
+
+def show_hidden_if_nothing_else(view: sublime.View, path: str) -> None:
+    """Turn on H when entering a folder whose entries are all hidden.
+
+    Going to __pycache__ on purpose should not end in an empty listing.
+    """
+    settings = view.settings()
+    if settings.get('dired_show_hidden_files', True) or path == 'ThisPC\\':
+        return
+    listing = DiredBaseCommand()
+    listing.view = view
+    if listing.hidden_in_empty(path):
+        settings.set('dired_show_hidden_files', True)
 
 
 def get_or_create_group_for_dired(window, view, other_group):
@@ -96,6 +121,7 @@ def show(
     goto: str = '',
     other_group: str = '',
     expanded=None,
+    project_root: str | None = None,
     record_history: bool = False,
 ):
     """
@@ -121,19 +147,23 @@ def show(
         path += os.sep
 
     view = reuse_view or get_or_create_dired_view(window, ignore_existing, path, single_pane)
+    target_root = resolve_project_root(window, path, preferred_root=project_root)
     old_path = view.settings().get('dired_path')
-    if record_history and old_path and old_path != path:
+    if record_history and old_path and (
+        old_path != path or project_root_for_path(view, old_path) != target_root
+    ):
         history_push(view)
     if other_group:
         adjust_window_layout_for_dired(window, view, other_group)
 
-    if single_pane:
-        current_root = view.settings().get("dired_path")
-        if current_root and path.startswith(current_root):
-            current_index = view.settings().get("dired_index")
-            if path in current_index:
-                path, goto = current_root, os.path.join(path, goto)
+    if single_pane and old_path and path.startswith(old_path):
+        current_index = view.settings().get('dired_index', [])
+        if path in current_index and project_root_for_path(view, path) == target_root:
+            project_root = view.settings().get('dired_project_root')
+            path, goto = old_path, os.path.join(path, goto)
 
-    retarget_dired_view(view, path, goto=goto, expanded=expanded)
+    retarget_dired_view(
+        view, path, goto=goto, expanded=expanded, project_root=project_root
+    )
     window.focus_view(view)
     return view

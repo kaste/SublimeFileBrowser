@@ -20,13 +20,9 @@
   // Not showing system files by default (Windows only)
   "dired_show_system_files": false,
 
-  // Add patterns used to determine if a file should be hidden
-  // e.g. [".*", "__pycache__", "*.pyc"]
-  // Note that we already honor Sublime's standard 'folder_exclude_patterns'
-  // setting, that's why this *additional* dired setting is kept empty
-  // by default.
-  // Also note, that, on Windows, we always read out the actual file-system
-  // hidden attribute.
+  // Additional file and directory name patterns (Python fnmatch), e.g. [".*", "*.pyc"].
+  // Sublime's folder_exclude_patterns and file_exclude_patterns from Preferences
+  // and the project folder apply separately when hidden items are off.
   "dired_hidden_files_patterns": [],
 
   // Show full file stats (size, last modified date) by default
@@ -113,6 +109,7 @@
   //    `directory_stats`,
   //    `symbol`,
   //    `rename`,
+  //    `hint`,
   //    `marked`,
   //    `copied`,
   //    `cut`,

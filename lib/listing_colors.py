@@ -15,10 +15,12 @@ def listing_rules(palette, gutter, layers, punctuation_base='text punctuation', 
     surface = adjacent_background(paper)
     rules = []
 
-    def rule(role, selector, foreground, region_background=None):
+    def rule(role, selector, foreground, region_background=None, font_style=None):
         style = {'foreground': foreground}
         if region_background is not None:
             style['background'] = region_background
+        if font_style is not None:
+            style['font_style'] = font_style
         style.update(style_overrides(role, layers, paper, scope_foreground,
                                      region=region_background is not None))
         rules.append({'name': 'FileBrowser: ' + role, 'scope': selector, **style})
@@ -51,6 +53,8 @@ def listing_rules(palette, gutter, layers, punctuation_base='text punctuation', 
     symbol_ink = folder if light else mix(blue, palette['purplish'], 45)
     symbol = rule('symbol', ', '.join(symbols), symbol_ink)
     rule('rename', punctuation('rename_mode'), palette['redish'])
+    hint = fallback('text comment', 'text.dired comment.hint.dired')
+    rule('hint', hint, mix(ink, paper, 50), font_style='italic')
 
     copied = mix(symbol, ink if light else mix(folder, '#fff', 55), 40)
     region('copied', 'dired.copied', copied, surface)

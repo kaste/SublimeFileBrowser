@@ -17,6 +17,7 @@ import sublime
 from sublime import Region
 
 from . import status
+from .sidebar_excludes import SidebarExcludes
 
 flatten = chain.from_iterable
 PLATFORM = sublime.platform()
@@ -514,11 +515,12 @@ class DiredBaseCommand:
         items += files
         return items
 
-    def list_directory(self, path) -> tuple[list[str], str]:
+    def list_directory(self, path, *, context_view=None) -> tuple[list[str], str]:
         '''List entries in a directory or return an error.
         Respects hidden-file setting and returns sorted names.'''
         try:
-            entries = self._our_scandir(path, fresh=True)
+            scan = self._directory_scanner(context_view)
+            entries, _ = scan(path, fresh=True)
             items = [info.name for info in entries]
             error = ''
         except OSError as e:
@@ -526,10 +528,10 @@ class DiredBaseCommand:
             error = self._format_os_error(e)
         return items, error
 
-    def list_only_dirs(self, path) -> tuple[list[str], str]:
+    def list_only_dirs(self, path, *, context_view=None) -> tuple[list[str], str]:
         '''List all directories (unfiltered by name/extension), respecting hidden setting.
         Used for prompt completion.'''
-        items, error = self.list_directory(path)
+        items, error = self.list_directory(path, context_view=context_view)
         if items:
             items = [n for n in items if isdir(join(path, n))]
         return items, error
@@ -557,60 +559,124 @@ class DiredBaseCommand:
         transient=False,
     ) -> tuple[list[ListingItem], str]:
         """Return a flattened tree of ListingItem objects for the given root."""
+        scan = self._directory_scanner()
         expanded = expanded or set()
-        try:
-            infos = self._our_scandir(dir_path, sortfunc=sortfunc, transient=transient or auto_expand != 0)
-        except OSError as error:
-            return [], path_error(dir_path, error) or self._format_os_error(error)
+        transient = transient or auto_expand != 0
 
         # A binary pattern like '.venv/*' excludes the contents, not the directory name.
-        skip_contents = {p[:-2] for p in self.view.settings().get('binary_file_patterns', [])
-                         if p.endswith('/*')} if auto_expand else set()
-        entries: list[ListingItem] = []
-        for info in infos:
+        skip_contents = set()
+        if auto_expand:
+            patterns = self.view.settings().get('binary_file_patterns', [])
+            skip_contents = {p[:-2] for p in patterns if p.endswith('/*')}
+
+        def walk(path: str, depth: int) -> tuple[list[ListingItem], str, int]:
+            try:
+                infos, candidates = scan(path, sortfunc=sortfunc, transient=transient)
+            except OSError as error:
+                return [], path_error(path, error) or self._format_os_error(error), 0
+
             # Follow the literal directory prefix before searching names.
-            if depth < len(directory_prefix) and (not info.is_dir or os.path.normcase(info.name) != directory_prefix[depth]):
-                continue
-            full_path = join(dir_path, info.name) + (os.sep if info.is_dir else '')
-            descend = depth < len(directory_prefix) + auto_expand or full_path in expanded
-            if info.is_dir and descend and info.name not in skip_contents:
-                sub_entries, sub_err = self.walkdir(
-                    full_path, expanded=expanded, auto_expand=auto_expand, depth=depth + 1,
-                    directory_prefix=directory_prefix, sortfunc=sortfunc, transient=transient)
-                note = sub_err or ('empty' if not sub_entries else '')
-                entries.append(ListingItem(info.name, full_path, True, info.size, info.mtime, depth, True, note))
-                entries.extend(sub_entries)
-            else:
-                entries.append(ListingItem(info.name, full_path, info.is_dir, info.size, info.mtime, depth, False, ""))
+            required = directory_prefix[depth] if depth < len(directory_prefix) else None
+            auto_descend = depth < len(directory_prefix) + auto_expand
+            entries: list[ListingItem] = []
+            for info in infos:
+                if required is not None:
+                    if not info.is_dir or os.path.normcase(info.name) != required:
+                        continue
 
-        return entries, ''
+                full_path = join(path, info.name) + (os.sep if info.is_dir else '')
+                descend = auto_descend or full_path in expanded
+                if info.is_dir and descend and info.name not in skip_contents:
+                    sub_entries, sub_err, sub_hidden = walk(full_path, depth + 1)
+                    note = sub_err or ('' if sub_entries else empty_note(sub_hidden))
+                    entries.append(ListingItem(
+                        info.name, full_path, True, info.size, info.mtime,
+                        depth, True, note
+                    ))
+                    entries.extend(sub_entries)
+                else:
+                    entries.append(ListingItem(
+                        info.name, full_path, info.is_dir, info.size, info.mtime,
+                        depth, False, ""
+                    ))
 
-    def _our_scandir(self, path: str, *, sortfunc=NATURAL_SORT, fresh=False, transient=False) -> list[EntryInfo]:
-        """Return EntryInfo objects for the given directory, respecting hidden settings."""
-        entries = listings.read(path, fresh=fresh, transient=transient)
-        if not path:  # drive listing
-            return sorted(entries, key=NATURAL_SORT)
-        show_hidden = getattr(self, 'show_hidden', self.view.settings().get('dired_show_hidden_files', True))
-        show_system = getattr(self, 'show_system', self.view.settings().get('dired_show_system_files', True))
-        exclude_patterns = []
+            return entries, '', 0 if infos else len(candidates)
+
+        entries, error, _ = walk(dir_path, depth)
+        return entries, error
+
+    def hidden_in_empty(self, path: str) -> int:
+        """Count the hidden entries of `path` if none are visible."""
+        visible, candidates = self._scan_quietly(path)
+        return 0 if visible else len(candidates)
+
+    def hidden_hint(self, path: str) -> str:
+        """Line for a listing of `path` where H would add its first files.
+
+        Mention everything H would add, folders included.
+        """
+        visible, candidates = self._scan_quietly(path)
+        if any(not e.is_dir for e in visible):
+            return ''
+        shown = set(visible)
+        hidden = [e for e in candidates if e not in shown]
+        if visible and all(e.is_dir for e in hidden):
+            return ''
+        return format_hidden_hint(hidden) if hidden else ''
+
+    def _scan_quietly(self, path: str) -> tuple[list[EntryInfo], list[EntryInfo]]:
+        try:
+            return self._directory_scanner()(path)
+        except OSError:
+            return [], []
+
+    def _directory_scanner(self, context_view=None):
+        settings = self.view.settings()
+        show_hidden = getattr(
+            self, 'show_hidden', settings.get('dired_show_hidden_files', True)
+        )
+        show_system = getattr(
+            self, 'show_system', settings.get('dired_show_system_files', True)
+        )
+
+        system_mask = 0 if show_system else FILE_ATTRIBUTE_SYSTEM
+        hidden_mask = 0 if show_hidden else FILE_ATTRIBUTE_HIDDEN
+        sidebar = None
+        hidden_match = None
         if not show_hidden:
-            exclude_patterns = self.view.settings().get('dired_hidden_files_patterns', [])
-            if isinstance(exclude_patterns, str):
-                exclude_patterns = [exclude_patterns]
+            sidebar = SidebarExcludes(context_view or self.view)
+            hidden_patterns = settings.get('dired_hidden_files_patterns') or []
+            if isinstance(hidden_patterns, str):
+                hidden_patterns = [hidden_patterns]
+            hidden_match = _compile_fnmatch(
+                tuple(p for p in hidden_patterns if isinstance(p, str))
+            )
 
-        dir_patterns = []
-        if not show_hidden:
-            for p in self.view.settings().get('folder_exclude_patterns', []):
-                if "/" not in p:
-                    dir_patterns.append(p)
+        def scan(
+            path: str, *, sortfunc=NATURAL_SORT, fresh=False, transient=False
+        ) -> tuple[list[EntryInfo], list[EntryInfo]]:
+            """Return the visible entries, sorted, and those H would show.
 
-        mask = (0 if show_hidden else FILE_ATTRIBUTE_HIDDEN) | (0 if show_system else FILE_ATTRIBUTE_SYSTEM)
-        return sorted((
-            e for e in entries
-            if not (e.attributes & mask)
-            and not (e.is_dir and e.name in dir_patterns)
-            and not any(fnmatch.fnmatch(e.name, pattern) for pattern in exclude_patterns)
-        ), key=sortfunc)
+            The visible entries are a subset of the second list, which leaves
+            out only the system files, as H doesn't show them.
+            """
+            entries = listings.read(path, fresh=fresh, transient=transient)
+            if not path:  # drive listing
+                return sorted(entries, key=NATURAL_SORT), entries
+
+            if system_mask:  # not part of the H toggle
+                entries = [e for e in entries if not e.attributes & system_mask]
+            visible = entries
+            if hidden_mask:
+                visible = [e for e in visible if not e.attributes & hidden_mask]
+            if sidebar:
+                visible = sidebar.visible(path, visible)
+            if hidden_match:
+                normcase = os.path.normcase
+                visible = [e for e in visible if not hidden_match(normcase(e.name))]
+            return sorted(visible, key=sortfunc), entries
+
+        return scan
 
     def recreate_dired_expanded_paths_from_view(self):
         # Update persisted expanded paths based on current view state
@@ -810,6 +876,7 @@ class DiredBaseCommand:
             entry['path'],
             reuse_view=self.view,
             expanded=entry['expanded'],
+            project_root=entry.get('project_root'),
             record_history=False,
         )
 
@@ -897,6 +964,34 @@ def format_size_short(num_bytes: int) -> str:
         size /= 1024.0
         unit += 1
     return f'{int(size + 0.5)}{units[unit]}'
+
+
+def empty_note(hidden: int) -> str:
+    """Note for a directory without visible entries."""
+    return f'{hidden} hidden' if hidden else 'empty'
+
+
+def format_hidden_hint(hidden: list[EntryInfo]) -> str:
+    """E.g. (4 files hidden - press H to show), or entries if mixed."""
+    kinds = {e.is_dir for e in hidden}
+    if len(kinds) > 1:
+        what = 'entries'
+    else:
+        what = 'folder' if True in kinds else 'file'
+        what += '' if len(hidden) == 1 else 's'
+    return f'({len(hidden)} {what} hidden - press H to show)'
+
+
+@lru_cache(maxsize=32)
+def _compile_fnmatch(patterns: tuple[str, ...]):
+    """Return one matcher for all patterns, as `fnmatch.fnmatch` would apply them.
+
+    Call it with a normcased name.
+    """
+    if not patterns:
+        return None
+    regex = '|'.join(fnmatch.translate(os.path.normcase(p)) for p in patterns)
+    return re.compile(regex).match
 
 
 class FilterSnapshot:
@@ -1202,6 +1297,7 @@ def build_history_entry(view: sublime.View) -> HistoryEntry:
     index = get_index(view)
     return {
         'path': view.settings().get('dired_path'),
+        'project_root': view.settings().get('dired_project_root'),
         'expanded': view.settings().get('dired_expanded_paths', []),
         'selection': selected_paths(view, index, parent=False, full=False),
         'regions': [(r.a, r.b) for r in view.sel()],
