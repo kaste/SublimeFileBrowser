@@ -615,13 +615,16 @@ class DiredBaseCommand:
 
         mask = 0 if show_system else FILE_ATTRIBUTE_SYSTEM
         sidebar = None
-        hidden_patterns = []
+        hidden_match = None
         if not show_hidden:
             mask |= FILE_ATTRIBUTE_HIDDEN
             sidebar = SidebarExcludes(context_view or self.view)
-            hidden_patterns = settings.get('dired_hidden_files_patterns', [])
+            hidden_patterns = settings.get('dired_hidden_files_patterns') or []
             if isinstance(hidden_patterns, str):
                 hidden_patterns = [hidden_patterns]
+            hidden_match = _compile_fnmatch(
+                tuple(p for p in hidden_patterns if isinstance(p, str))
+            )
 
         def scan(
             path: str, *, sortfunc=NATURAL_SORT, fresh=False, transient=False
@@ -635,7 +638,7 @@ class DiredBaseCommand:
                 e for e in entries
                 if not (e.attributes & mask)
                 and not (excludes and excludes(e.name, e.is_dir))
-                and not any(fnmatch.fnmatch(e.name, p) for p in hidden_patterns)
+                and not (hidden_match and hidden_match(os.path.normcase(e.name)))
             ), key=sortfunc)
 
         return scan
@@ -926,6 +929,18 @@ def format_size_short(num_bytes: int) -> str:
         size /= 1024.0
         unit += 1
     return f'{int(size + 0.5)}{units[unit]}'
+
+
+@lru_cache(maxsize=32)
+def _compile_fnmatch(patterns: tuple[str, ...]):
+    """Return one matcher for all patterns, as `fnmatch.fnmatch` would apply them.
+
+    Call it with a normcased name.
+    """
+    if not patterns:
+        return None
+    regex = '|'.join(fnmatch.translate(os.path.normcase(p)) for p in patterns)
+    return re.compile(regex).match
 
 
 class FilterSnapshot:
