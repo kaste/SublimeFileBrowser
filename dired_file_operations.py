@@ -170,12 +170,14 @@ class dired_rename(TextCommand, DiredBaseCommand):
         # A backslash is legal filename text on POSIX, not an editable separator.
         dir_sep = display_path_separator(view.settings()) if NT else os.sep
         entries = []
+        name_points = []  # (row, column) where each entry's name starts
         for row, entry in enumerate(index):
             if not entry or entry == PARENT_SYM:
                 continue
             entries.append(entry)
             line = view.line(view.text_point(row, 0))
             prefix = view.substr(Region(line.a, self._get_name_point(line)))
+            name_points.append((row, len(prefix)))
             stem = entry.rstrip(os.sep)
             lines[row] = prefix + (basename(stem) or stem)
             if entry.endswith(os.sep):
@@ -189,6 +191,12 @@ class dired_rename(TextCommand, DiredBaseCommand):
         view.assign_syntax(RENAME_SYNTAX)
         view.replace(edit, Region(0, view.size()), '\n'.join(lines))
         self.set_ui_in_rename_mode(edit)
+        # Rows can move with their text, e.g. by swapping lines. A region
+        # per name keeps track of which entry a row shows.
+        for key, (row, column) in enumerate(name_points):
+            start = view.text_point(row, column)
+            view.add_regions(entry_key(key), [Region(start, view.line(start).b)],
+                             flags=sublime.HIDDEN)
         view.sel().clear()
         for start, end in selections:
             # Browse rows are longer: a column in their stats may not exist here.
@@ -208,9 +216,7 @@ class dired_rename(TextCommand, DiredBaseCommand):
 class dired_rename_cancel(TextCommand, DiredBaseCommand):
     """Cancel rename mode"""
     def run(self, edit):
-        emit_event('watch_view', self.view.id())
-        self.view.settings().erase('rename')
-        self.view.settings().set('dired_rename_mode', False)
+        leave_rename_mode(self.view)
         self.view.run_command('dired_refresh')
 
 
@@ -242,9 +248,7 @@ class dired_rename_commit(TextCommand, DiredBaseCommand):
 
         if not moves:
             sublime.status_message('Exit rename mode, no changes')
-        self.view.settings().erase('rename')
-        self.view.settings().set('dired_rename_mode', False)
-        emit_event('watch_view', self.view.id())
+        leave_rename_mode(self.view)
         to_expand = [join(root, directory) + os.sep for directory in expanded]
         self.view.run_command('dired_rescan', {'to_expand': to_expand})
 
@@ -265,14 +269,13 @@ class dired_rename_commit(TextCommand, DiredBaseCommand):
         before = [entry[len(root):] for entry in entries]
         if self.view.rowcol(self.view.size())[0] + 1 != len(self.index):
             raise EditRefused('You cannot add or remove lines')
+        rows = self.entry_rows(len(entries))
 
         after = []
         expanded = {}  # Original relative directory -> final expanded directory.
-        for row, entry in enumerate(self.index):
-            if not entry or entry == PARENT_SYM:
-                continue
+        for entry, old, row in zip(entries, before, rows):
             name, is_expanded = self.edited_name(row, entry)
-            old = before[len(after)].rstrip(os.sep)
+            old = old.rstrip(os.sep)
             drive_root = not basename(old)
             new = name if drive_root else join(dirname(old), name)
             if entry.endswith(os.sep):
@@ -285,6 +288,33 @@ class dired_rename_commit(TextCommand, DiredBaseCommand):
             after.append(new)
 
         return before, after, list(expanded.values())
+
+    def entry_rows(self, count: int) -> list[int]:
+        """Return the row of each entry, in listing order, found by its region.
+
+        Rows may be reordered within a folder, not moved to another one.
+        """
+        rows = []
+        for key in range(count):
+            regions = self.view.get_regions(entry_key(key))
+            if not regions:
+                raise EditRefused(
+                    'Lost track of the edited rows.\n\n'
+                    'Press Escape to discard the edits and start again.')
+            rows.append(self.view.rowcol(regions[0].a)[0])
+        if len(set(rows)) != len(rows):
+            raise EditRefused('You cannot add or remove lines')
+
+        indents = [self.indent(row) for row in rows]
+        listed = range(count)
+        shown = sorted(listed, key=rows.__getitem__)
+        if tree_parents(listed, indents) != tree_parents(shown, indents):
+            raise EditRefused('You cannot move an entry to another folder')
+        return rows
+
+    def indent(self, row: int) -> int:
+        text = self.view.substr(self.view.line(self.view.text_point(row, 0)))
+        return len(text) - len(text.lstrip(' \t'))
 
     def edited_name(self, row: int, entry: str) -> tuple[str, bool]:
         """Return the name typed for `entry` and whether it is expanded."""
@@ -311,6 +341,31 @@ class dired_rename_commit(TextCommand, DiredBaseCommand):
 
 class EditRefused(Exception):
     """The Rename buffer cannot be read as a set of new names."""
+
+
+def leave_rename_mode(view: sublime.View) -> None:
+    settings = view.settings()
+    for key in range(len((settings.get('rename') or {}).get('entries', []))):
+        view.erase_regions(entry_key(key))
+    settings.erase('rename')
+    settings.set('dired_rename_mode', False)
+    emit_event('watch_view', view.id())
+
+
+def entry_key(key: int) -> str:
+    return f'dired_rename_{key}'
+
+
+def tree_parents(order, indents: list[int]) -> dict[int, int | None]:
+    """Map each entry to the one it is nested under when shown in `order`."""
+    parents = {}
+    stack: list[int] = []
+    for key in order:
+        while stack and indents[stack[-1]] >= indents[key]:
+            stack.pop()
+        parents[key] = stack[-1] if stack else None
+        stack.append(key)
+    return parents
 
 
 def apply_moves(moves: list[RenameMove]) -> tuple[int, str]:

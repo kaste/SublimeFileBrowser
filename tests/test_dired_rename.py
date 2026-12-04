@@ -200,5 +200,56 @@ class DiredRenameTest(DeferrableViewTestCase):
             self.view.run_command('dired_rename_commit')
             self.assertEqual(sorted(os.listdir(root)), ['b', 'xxxa'])
 
+    def test_swapped_rows_keep_their_entries(self):
+        with tempfile.TemporaryDirectory() as root:
+            for name in ('a', 'b', 'c'):
+                Path(root, name).write_text(name)
+            self.enter(root, 'b')
+            self.view.run_command('swap_line_up')
+            self.view.run_command('insert', {'characters': 'x'})
+            self.view.run_command('dired_rename_commit')
+            self.assertFalse(self.view.settings().get('dired_rename_mode'))
+            self.assertEqual({p.name: p.read_text() for p in Path(root).iterdir()},
+                             {'a': 'a', 'xb': 'b', 'c': 'c'})
+
+    def test_refuse_a_row_moved_to_another_folder(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root, 'folder')
+            folder.mkdir()
+            Path(folder, 'child').touch()
+            self.enter(root, 'folder', expand=[str(folder) + os.sep])
+            row = self.view.settings().get('dired_index').index(str(folder / 'child'))
+            self.view.sel().clear()
+            self.view.sel().add(self.view.line(self.view.text_point(row, 0)).b)
+            self.view.run_command('swap_line_up')
+            with mock.patch.object(sublime, 'error_message') as error:
+                self.view.run_command('dired_rename_commit')
+            error.assert_called_once_with('You cannot move an entry to another folder')
+            self.assertTrue(self.view.settings().get('dired_rename_mode'))
+            self.assertTrue(Path(folder, 'child').exists())
+
+    def test_refuse_a_row_cut_and_pasted_elsewhere(self):
+        with tempfile.TemporaryDirectory() as root:
+            for name in ('a', 'b', 'c'):
+                Path(root, name).write_text(name)
+            self.enter(root, 'a')
+            self.view.run_command('cut')
+            row = self.view.settings().get('dired_index').index(str(Path(root, 'c')))
+            self.view.sel().clear()
+            self.view.sel().add(self.view.text_point(row, 2))
+            self.view.run_command('paste')
+            with mock.patch.object(sublime, 'error_message') as error:
+                self.view.run_command('dired_rename_commit')
+            error.assert_called_once_with('You cannot add or remove lines')
+            self.assertEqual(sorted(os.listdir(root)), ['a', 'b', 'c'])
+
+    def enter(self, root, goto, expand=()):
+        self.view.assign_syntax(BROWSE_SYNTAX)
+        self.view.settings().set('dired_autorefresh', False)
+        retarget_dired_view(self.view, root, goto=goto)
+        if expand:
+            self.view.run_command('dired_refresh', {'to_expand': list(expand), 'goto': goto})
+        self.view.run_command('dired_rename')
+
     def line(self, row):
         return self.view.substr(self.view.line(self.view.text_point(row, 0)))
