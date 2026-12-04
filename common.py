@@ -93,12 +93,7 @@ def set_proper_scheme(view):
     '''
     # Since we cannot create file with syntax, there is moment when view has no settings,
     # but it is activated, so some plugins (e.g. Color Highlighter) set wrong color scheme
-    if view.settings().get('dired_rename_mode', False):
-        dired_settings = sublime.load_settings('dired-rename-mode.sublime-settings')
-    else:
-        dired_settings = sublime.load_settings('dired.sublime-settings')
-
-    color_scheme = dired_settings.get('color_scheme')
+    color_scheme = sublime.load_settings('dired.sublime-settings').get('color_scheme')
     if view.settings().get('color_scheme') == color_scheme:
         return
 
