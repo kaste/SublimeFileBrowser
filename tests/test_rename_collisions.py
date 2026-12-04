@@ -245,6 +245,9 @@ class RenameCollisionTest(DeferrableViewTestCase):
             self.assertFalse(self.view.settings().get('dired_rename_mode'))
             event.assert_called_once_with('watch_view', self.view.id())
             (src, dst), = completed
+            # Removing the suffix finishes the interrupted move.
+            target = b.name if Path(src).name == a.name else a.name
+            self.assertRegex(Path(dst).name, f'^{target}-[0-9a-f]{{8}}$')
             self.assertIn(src, log.call_args.args[0])
             self.assertIn(dst, log.call_args.args[0])
             self.assertNotIn(src, self.index())
@@ -254,6 +257,22 @@ class RenameCollisionTest(DeferrableViewTestCase):
                 other.name: 'original ' + other.name,
                 Path(dst).name: 'original ' + Path(src).name,
             })
+
+    def test_stages_of_long_names_fit_the_name_limit(self):
+        with tempfile.TemporaryDirectory() as root:
+            a, b = Path(root, 'a' * 250), Path(root, 'b' * 250)
+            try:
+                a.write_text('a')
+                b.write_text('b')
+            except OSError as error:  # e.g. Windows without long path support
+                self.skipTest(f'Long names unavailable: {error}')
+            moves = operations.plan_renames(root, [a.name, b.name], [b.name, a.name])
+            stages = {Path(move.target).name for move in moves[:2]}
+            self.assertEqual({len(stage) for stage in stages}, {255})
+            self.assertEqual({stage[:246] for stage in stages}, {a.name[:246], b.name[:246]})
+            for move in moves:
+                operations.rename_no_replace(move.source, move.target)
+            self.assertEqual(self.contents(Path(root)), {a.name: 'b', b.name: 'a'})
 
     def commit(self):
         with patch.object(sublime, 'error_message') as error:

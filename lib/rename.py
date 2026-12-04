@@ -108,17 +108,34 @@ def _plan_siblings(parent: str, changes: dict[str, str]) -> Iterator[tuple[str, 
     for source, target in changes.items():
         dest = join(parent, target)
         if source in needs_stage:
-            while True:
-                # An 8.3 stage won't introduce a second, generated short name.
-                token = uuid4().hex
-                stage = token[:8] if os.name == 'nt' else '.filebrowser-rename-' + token
-                if stage not in reserved:
-                    break
-            reserved.add(stage)
+            stage = _stage_name(target, reserved)
+            reserved.add(_name_key(stage))
             deferred.append((join(parent, stage), dest))
             dest = join(parent, stage)
         yield join(parent, source), dest
     yield from deferred
+
+
+def _stage_name(target: str, reserved: set[str]) -> str:
+    # Name a stage after its destination. If the batch stops before the
+    # final move, removing the suffix finishes that move by hand.
+    # On Windows, the stage may get a generated short name. A target typed
+    # as that short name is then refused by the no-replace rename.
+    while True:
+        suffix = '-' + uuid4().hex[:8]
+        stem = target
+        while _name_length(stem + suffix) > 255:
+            stem = stem[:-1]
+        stage = stem + suffix
+        if _name_key(stage) not in reserved:
+            return stage
+
+
+def _name_length(name: str) -> int:
+    # The usual limit counts UTF-16 code units on Windows, bytes elsewhere.
+    if os.name == 'nt':
+        return len(name.encode('utf-16-le')) // 2
+    return len(os.fsencode(name))
 
 
 def _occupied_name(parent: str, target: str, entries: set[str]) -> str | None:
