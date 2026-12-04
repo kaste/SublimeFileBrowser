@@ -211,7 +211,7 @@ Press <kbd>s</kbd> to summon "Find in Files…" panel — if you've marked some 
 ### Rename Mode
 The rename command puts the view into **rename mode**. The view is made editable so files can be
 renamed directly in the view using all of your SublimeText tools: multiple cursors, search and
-replace, etc.
+replace, etc. Edited names are outlined.
 
 After you are done with editing press <kbd>enter</kbd> to commit your changes or <kbd>escape</kbd>
 to cancel them.
@@ -469,7 +469,7 @@ dired settings.  Generally, scheme wins over settings.
 
 The syntax reveals the used scopes (`ctrl+alt+shift+p`).
 In addition to that we use `item.modified.dired`, `item.untracked.dired`,
-`dired.marked`, `dired.copied` and `dired.cut` for regions.  Colorblind mode
+`dired.marked`, `dired.copied`, `dired.cut` and `dired.renamed` for regions.  Colorblind mode
 uses `item.colorblind.dired` for both markers, in the scheme's text color by
 default.
 
@@ -489,7 +489,8 @@ orange in just one scheme and leave Breakers following its gutter:
 Use the scheme filename without its extension, or `"*"` for all schemes.
 
 Available keys are `file`, `directory`, `file_stats`, `directory_stats`,
-`symbol`, `rename`, `hint`, `marked`, `copied`, `cut`, `modified`, `untracked` and
+`symbol`, `rename`, `renamed`, `hint`, `marked`, `copied`, `cut`, `modified`,
+`untracked` and
 `colorblind`. Use
 a hex color such as `#f80`, or borrow a foreground from the active scheme:
 `"modified": "scope(markup.changed)"`. Sublime resolves the scope normally,

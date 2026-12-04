@@ -179,8 +179,7 @@ class dired_rename(TextCommand, DiredBaseCommand):
             line = view.line(view.text_point(row, 0))
             prefix = view.substr(Region(line.a, self._get_name_point(line)))
             name_points.append((row, len(prefix)))
-            stem = entry.rstrip(os.sep)
-            lines[row] = prefix + (basename(stem) or stem)
+            lines[row] = prefix + listed_name(entry)
             if entry.endswith(os.sep):
                 lines[row] += dir_sep
 
@@ -349,6 +348,7 @@ def leave_rename_mode(view: sublime.View) -> None:
     settings = view.settings()
     for key in range(len((settings.get('rename') or {}).get('entries', []))):
         view.erase_regions(entry_key(key))
+    view.erase_regions(CHANGED_NAMES)
     settings.erase('rename')
     settings.set('dired_rename_mode', False)
     emit_event('watch_view', view.id())
@@ -356,6 +356,11 @@ def leave_rename_mode(view: sublime.View) -> None:
 
 def entry_key(key: int) -> str:
     return f'dired_rename_{key}'
+
+
+def listed_name(entry: str) -> str:
+    stem = entry.rstrip(os.sep)
+    return basename(stem) or stem  # A drive keeps its full name, e.g. C:
 
 
 def tree_parents(order, indents: list[int]) -> dict[int, int | None]:
@@ -401,6 +406,38 @@ class DiredRenameLayout(EventListener):
     def on_selection_modified(self, view):
         if view.settings().get('dired_rename_mode'):
             protect_rename_layout(view)
+
+    def on_modified(self, view):
+        if view.settings().get('dired_rename_mode'):
+            mark_changed_names(view)
+
+
+def mark_changed_names(view: sublime.View) -> None:
+    """Outline each name that differs from its listed name."""
+    entries = (view.settings().get('rename') or {}).get('entries', [])
+    names = []
+    for key, entry in enumerate(entries):
+        anchor = view.get_regions(entry_key(key))
+        if not anchor:
+            continue  # Commit reports a row it cannot find or read.
+        line = view.line(anchor[0].a)
+        prefix = RENAME_ROW_PREFIX.match(view.substr(line))
+        if not prefix:
+            continue
+
+        name = Region(line.a + prefix.end(), line.b)
+        typed = view.substr(name)
+        if entry.endswith(os.sep) and typed.endswith(('/', os.sep)):
+            typed = typed[:-1]
+        if typed != listed_name(entry):
+            names.append(name)
+
+    # An emptied name is drawn as a bar.
+    view.add_regions(CHANGED_NAMES, names, scope='dired.renamed',
+                     flags=sublime.DRAW_NO_FILL | sublime.DRAW_EMPTY)
+
+
+CHANGED_NAMES = 'dired_rename_changed_names'
 
 
 def protect_rename_layout(view: sublime.View) -> None:

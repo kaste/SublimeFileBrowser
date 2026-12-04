@@ -149,6 +149,8 @@ class ListingSchemeTest(DeferrableViewTestCase):
             for text, expected in expected_colors:
                 scope = self.view.scope_name(self.view.find(text, 0, sublime.LITERAL).a)
                 self.assertEqual(style(scope)['foreground'], expected, scope)
+            # Edited names take the color of the [RENAME MODE] label.
+            self.assertEqual(style('dired.renamed')['background'], '#a23b35')
             name = style(self.view.scope_name(self.view.find('sample', 0).a))
             self.assertEqual(name['background'], '#ffffff')
             self.assertTrue(name['italic'])

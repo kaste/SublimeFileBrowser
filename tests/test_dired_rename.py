@@ -277,6 +277,25 @@ class DiredRenameTest(DeferrableViewTestCase):
                     operations.protect_rename_layout(self.view)
                     self.assertEqual(self.view.is_read_only(), not editable)
 
+    def test_mark_edited_names(self):
+        with tempfile.TemporaryDirectory() as root:
+            for name in ('a', 'b'):
+                Path(root, name).touch()
+            self.enter(root, 'b')
+            row = self.view.settings().get('dired_index').index(str(Path(root, 'b')))
+            self.assertEqual(self.view.get_regions(operations.CHANGED_NAMES), [])
+
+            self.view.run_command('insert', {'characters': 'x'})
+            changed = self.view.get_regions(operations.CHANGED_NAMES)
+            self.assertEqual([self.view.substr(r) for r in changed], ['xb'])
+            self.assertEqual(self.view.rowcol(changed[0].a)[0], row)
+
+            self.view.run_command('undo')
+            self.assertEqual(self.view.get_regions(operations.CHANGED_NAMES), [])
+            self.view.run_command('insert', {'characters': 'x'})
+            self.view.run_command('dired_rename_cancel')
+            self.assertEqual(self.view.get_regions(operations.CHANGED_NAMES), [])
+
     def enter(self, root, goto, expand=()):
         self.view.assign_syntax(BROWSE_SYNTAX)
         self.view.settings().set('dired_autorefresh', False)
