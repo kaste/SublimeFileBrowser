@@ -18,6 +18,9 @@ class ExpandedNavigationTest(DeferrableViewTestCase):
             pass
 
         self.view.assign_syntax('Packages/FileBrowser/dired.sublime-syntax')
+        self.view.settings().set('dired_autorefresh', False)
+        self.view.settings().set('git_path', False)
+        self.view.settings().set('hg_path', False)
         # Model a global spaces preference without changing the tester's preferences.
         key = 'translate_tabs_to_spaces'
         settings = sublime.load_settings('dired.sublime-settings')
