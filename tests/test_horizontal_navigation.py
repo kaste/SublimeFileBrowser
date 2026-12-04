@@ -306,6 +306,8 @@ class HorizontalNavigationTest(DeferrableViewTestCase):
                 pass
         self.view.assign_syntax('Packages/FileBrowser/dired.sublime-syntax')
         self.view.settings().set('dired_autorefresh', False)
+        self.view.settings().set('git_path', False)
+        self.view.settings().set('hg_path', False)
         self.view.settings().set('dired_header', False)
         self.view.settings().set('dired_show_parent', False)
         self.view.settings().set('dired_show_stats', False)

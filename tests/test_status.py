@@ -328,6 +328,8 @@ class StatusIntegrationTest(DeferrableViewTestCase):
                 f.write(b'x' * size)
         self.view.assign_syntax('Packages/FileBrowser/dired.sublime-syntax')
         self.view.settings().set('dired_autorefresh', False)
+        self.view.settings().set('git_path', False)
+        self.view.settings().set('hg_path', False)
         self.view.settings().set('dired_filter', '')
         self.view.settings().set('dired_filter_extension', '')
         retarget_dired_view(self.view, self.root)

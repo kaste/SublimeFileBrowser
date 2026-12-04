@@ -13,6 +13,11 @@ from FileBrowser.show import retarget_dired_view
 
 
 class LiveFilterTest(DeferrableViewTestCase):
+    def setUp(self):
+        super().setUp()
+        self.view.settings().set('git_path', False)
+        self.view.settings().set('hg_path', False)
+
     def test_backspace_dismisses_empty_filter_without_closing_target(self):
         target = self.window.new_file()
         self.addCleanup(target.close)

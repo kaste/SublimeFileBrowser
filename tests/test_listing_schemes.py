@@ -244,7 +244,7 @@ class SchemeFilesTest(unittest.TestCase):
         name = 'Sone (alt)' + schemes.EXTENSION
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / name).write_text(schemes.HEADER + '{}')
+            schemes.synchronize(root, {name: schemes.HEADER + '{}'})
 
             def resources(pattern):
                 return ['Packages/User/FileBrowser/' + name] if pattern == name else []
