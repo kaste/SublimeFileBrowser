@@ -11,6 +11,9 @@ from os.path import basename, dirname, join
 from typing import Iterator, NamedTuple
 from uuid import uuid4
 
+if os.name == 'nt':
+    from .windows_rename import directory_entry_name, rename_if_absent
+
 
 class RenameMove(NamedTuple):
     source: str
@@ -106,7 +109,9 @@ def _plan_siblings(parent: str, changes: dict[str, str]) -> Iterator[tuple[str, 
         dest = join(parent, target)
         if source in needs_stage:
             while True:
-                stage = '.filebrowser-rename-' + uuid4().hex
+                # An 8.3 stage won't introduce a second, generated short name.
+                token = uuid4().hex
+                stage = token[:8] if os.name == 'nt' else '.filebrowser-rename-' + token
                 if stage not in reserved:
                     break
             reserved.add(stage)
@@ -119,6 +124,8 @@ def _plan_siblings(parent: str, changes: dict[str, str]) -> Iterator[tuple[str, 
 def _occupied_name(parent: str, target: str, entries: set[str]) -> str | None:
     if target in entries:
         return target
+    if os.name == 'nt':
+        return directory_entry_name(join(parent, target))
     try:
         info = os.lstat(join(parent, target))
     except FileNotFoundError:
@@ -141,7 +148,7 @@ def _name_key(name: str) -> str:
 
 def rename_no_replace(source: str, target: str) -> None:
     if os.name == 'nt':
-        os.rename(source, target)  # MoveFileExW without MOVEFILE_REPLACE_EXISTING
+        rename_if_absent(source, target)
         return
 
     import ctypes
