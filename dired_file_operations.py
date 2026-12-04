@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import itertools
 import threading
@@ -13,7 +14,7 @@ from os.path import basename, dirname, isdir, isfile, exists, join
 
 import sublime
 from sublime import Region
-from sublime_plugin import TextCommand
+from sublime_plugin import EventListener, TextCommand
 
 from .common import (
     DiredBaseCommand, display_path_separator, relative_path, emit_event,
@@ -202,6 +203,7 @@ class dired_rename(TextCommand, DiredBaseCommand):
             # Browse rows are longer: a column in their stats may not exist here.
             view.sel().add(Region(view.text_point(*start, clamp_column=True),
                                   view.text_point(*end, clamp_column=True)))
+        protect_rename_layout(view)
 
         self.view.set_status(
             "__FileBrowser__",
@@ -393,6 +395,29 @@ def retarget(a: str, b: str) -> None:
             key = os.path.normcase(name)
             if key == old or key.startswith(old + os.sep):
                 view.retarget(b + name[len(a):])
+
+
+class DiredRenameLayout(EventListener):
+    def on_selection_modified(self, view):
+        if view.settings().get('dired_rename_mode'):
+            protect_rename_layout(view)
+
+
+def protect_rename_layout(view: sublime.View) -> None:
+    """Allow edits only when every selection lies within a single name.
+
+    Headings, indents and icons stay as they are; so do line breaks.
+    """
+    view.set_read_only(not all(within_name(view, region) for region in view.sel()))
+
+
+def within_name(view: sublime.View, region: Region) -> bool:
+    line = view.line(region.begin())
+    prefix = RENAME_ROW_PREFIX.match(view.substr(line))
+    return bool(prefix) and line.a + prefix.end() <= region.begin() <= region.end() <= line.b
+
+
+RENAME_ROW_PREFIX = re.compile(r'[ \t]*[▸▾≡] ')
 
 
 class dired_copy_files(TextCommand, DiredBaseCommand):

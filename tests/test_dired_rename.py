@@ -6,6 +6,7 @@ from unittest import mock
 import sublime
 from unittesting import DeferrableViewTestCase
 
+from FileBrowser import dired_file_operations as operations
 from FileBrowser.common import BROWSE_SYNTAX
 from FileBrowser.show import retarget_dired_view
 
@@ -242,6 +243,39 @@ class DiredRenameTest(DeferrableViewTestCase):
                 self.view.run_command('dired_rename_commit')
             error.assert_called_once_with('You cannot add or remove lines')
             self.assertEqual(sorted(os.listdir(root)), ['a', 'b', 'c'])
+
+    def test_only_names_are_editable(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root, 'folder')
+            folder.mkdir()
+            Path(folder, 'child').touch()
+            self.enter(root, 'folder', expand=[str(folder) + os.sep])
+            index = self.view.settings().get('dired_index')
+            folder_row = index.index(str(folder) + os.sep)
+            child_row = index.index(str(folder / 'child'))
+            self.assertEqual(self.line(child_row), '\t≡ child')
+
+            def at(row, column, end_column=None):
+                start = self.view.text_point(row, column)
+                end = start if end_column is None else self.view.text_point(row, end_column)
+                return sublime.Region(start, end)
+
+            cases = [
+                ('heading', [at(0, 1)], False),
+                ('indent', [at(child_row, 0)], False),
+                ('icon', [at(child_row, 2)], False),
+                ('icon and name', [at(child_row, 1, 4)], False),
+                ('name start', [at(child_row, 3)], True),
+                ('name end', [at(child_row, 8)], True),
+                ('carets in two names', [at(folder_row, 2), at(child_row, 5)], True),
+                ('two rows', [sublime.Region(at(folder_row, 3).a, at(child_row, 5).a)], False),
+            ]
+            for label, regions, editable in cases:
+                with self.subTest(label):
+                    self.view.sel().clear()
+                    self.view.sel().add_all(regions)
+                    operations.protect_rename_layout(self.view)
+                    self.assertEqual(self.view.is_read_only(), not editable)
 
     def enter(self, root, goto, expand=()):
         self.view.assign_syntax(BROWSE_SYNTAX)
