@@ -1,4 +1,4 @@
-name: Unit tests
+name: Tests
 
 on:
   push:
@@ -22,5 +22,8 @@ jobs:
         with:
           package-name: FileBrowser
       - uses: SublimeText/UnitTesting/actions/run-tests@v1
+        with:
+          package-name: FileBrowser
+      - uses: SublimeText/UnitTesting/actions/run-syntax-tests@v1
         with:
           package-name: FileBrowser
