@@ -38,6 +38,17 @@ class SidebarExcludesTest(DeferrableTestCase):
         for path in visible + files[:2]:
             self.assertIn(path, rows)
 
+    def test_folder_rule_matching_the_project_folder_hides_its_folders(self):
+        app = self.root / 'outer' / 'app'
+        (app / 'sub' / 'deep').mkdir(parents=True)
+        (app / 'file.py').touch()
+        yield from self.project({'path': str(app)})
+        self.patterns('folder_exclude_patterns', ['outer/app'])
+
+        # Sublime's sidebar shows only the files here, too.
+        self.assertEqual(self.command.list_directory(str(app)), (['file.py'], ''))
+        self.assertEqual(self.command.list_directory(str(app / 'sub')), ([], ''))
+
     def test_folder_sources_context_and_relative_project_paths(self):
         key = 'folder_exclude_patterns'
         yield from self.assert_sources_and_roots(key, directories=True)
