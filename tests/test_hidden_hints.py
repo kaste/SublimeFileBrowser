@@ -85,6 +85,20 @@ class HiddenHintsTest(DeferrableTestCase):
         self.view.run_command('dired_toggle_hidden_files')
         self.assertEqual(self.selected(), str(self.root / 'a.py'))
 
+    def test_toggling_h_twice_returns_to_the_entry_it_hid(self):
+        self.tree('a.py', 'b.pyc', 'c.py')
+        self.settings.set('dired_show_hidden_files', True)
+        retarget_dired_view(self.view, str(self.root), goto='b.pyc')
+        self.view.run_command('dired_toggle_hidden_files')
+        self.view.run_command('dired_toggle_hidden_files')
+        self.assertEqual(self.selected(), str(self.root / 'b.pyc'))
+
+        # Unless the cursor moved in between.
+        self.view.run_command('dired_toggle_hidden_files')
+        self.view.run_command('dired_next_line', {'forward': True})
+        self.view.run_command('dired_toggle_hidden_files')
+        self.assertEqual(self.selected(), str(self.root / 'c.py'))
+
     def test_going_up_from_a_hidden_folder_shows_it_in_the_parent(self):
         self.tree('__pycache__/a.pyc', 'keep.py', 'other/')
         pycache = self.root / '__pycache__'

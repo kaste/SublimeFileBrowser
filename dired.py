@@ -1543,12 +1543,19 @@ class dired_toggle_hidden_files(TextCommand, DiredBaseCommand):
 
         # Stay on the current entry, or the closest one above it that is
         # still listed; from the parent link or a hint, go to the first entry.
+        # An entry that H just hid is remembered: pressing H again without
+        # moving returns to it.
         index, row = settings.get('dired_index') or [], self.cursor_row()
         here_and_above = [p for p in reversed(index[:row + 1]) if is_entry(p)]
         on_entry = row < len(index) and is_entry(index[row])
+        hidden_from = settings.get('dired_hidden_from') or {}
+        settings.erase('dired_hidden_from')
+        unmoved = hidden_from.get('at') == [self.path, self.cursor_point()]
         self.view.run_command('dired_refresh')
 
         index, row = settings.get('dired_index') or [], self.cursor_row()
+        if unmoved and hidden_from['entry'] in index:
+            return self.go_to(index, hidden_from['entry'])
         if on_entry and index[row:row + 1] == here_and_above[:1]:
             return  # the refresh kept the cursor on its entry
 
@@ -1557,12 +1564,23 @@ class dired_toggle_hidden_files(TextCommand, DiredBaseCommand):
         target = next((p for p in candidates if p in entries), None)
         target = target or next(iter(entries), None)
         if target:
-            line = self.view.line(self.view.text_point(index.index(target), 0))
-            self._add_sels([Region(self._get_name_point(line))])
+            self.go_to(index, target)
+        if on_entry:
+            settings.set('dired_hidden_from', {
+                'entry': here_and_above[0],
+                'at': [self.path, self.cursor_point()],
+            })
+
+    def go_to(self, index: list[str], entry: str) -> None:
+        line = self.view.line(self.view.text_point(index.index(entry), 0))
+        self._add_sels([Region(self._get_name_point(line))])
 
     def cursor_row(self) -> int:
+        return self.view.rowcol(self.cursor_point())[0]
+
+    def cursor_point(self) -> int:
         selections = self.view.sel()
-        return self.view.rowcol(selections[0].b)[0] if selections else 0
+        return selections[0].b if selections else 0
 
 
 def is_entry(indexed: str) -> bool:
