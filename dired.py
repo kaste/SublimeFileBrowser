@@ -17,7 +17,7 @@ from .common import (
     path_error, is_windows_directory_link, display_path_separator, empty_note)
 from .sidebar_excludes import project_root_for_path, resolve_project_root
 from . import prompt
-from .show import show, create_dired_view, retarget_dired_view
+from .show import show, create_dired_view, focus_rename_mode, retarget_dired_view
 from .jumping import jump_names
 
 
@@ -643,6 +643,9 @@ class dired_preview(dired_select):
                 (v for v in open_views if v.settings().get("dired_preview_container")),
                 None
             )
+            if preview_view and preview_view.settings().get('dired_rename_mode'):
+                focus_rename_mode(window, preview_view)
+                return
 
             # Toggle behavior: if the preview already shows this folder,
             # close that view instead of opening another one.

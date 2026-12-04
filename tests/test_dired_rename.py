@@ -8,7 +8,7 @@ from unittesting import DeferrableViewTestCase
 
 from FileBrowser import dired_file_operations as operations
 from FileBrowser.common import BROWSE_SYNTAX
-from FileBrowser.show import retarget_dired_view
+from FileBrowser.show import retarget_dired_view, show
 
 
 class DiredRenameTest(DeferrableViewTestCase):
@@ -295,6 +295,21 @@ class DiredRenameTest(DeferrableViewTestCase):
             self.view.run_command('insert', {'characters': 'x'})
             self.view.run_command('dired_rename_cancel')
             self.assertEqual(self.view.get_regions(operations.CHANGED_NAMES), [])
+
+    def test_opening_a_folder_in_a_rename_view_only_focuses_it(self):
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, 'a').touch()
+            Path(root, 'sub').mkdir()
+            self.enter(root, 'a')
+            self.view.run_command('insert', {'characters': 'x'})
+            buffer = self.view.substr(sublime.Region(0, self.view.size()))
+
+            opened = show(self.window, str(Path(root, 'sub')), reuse_view=self.view)
+            self.assertIsNone(opened)
+            self.assertTrue(self.view.settings().get('dired_rename_mode'))
+            self.assertEqual(self.view.settings().get('dired_path'), root + os.sep)
+            self.assertEqual(self.view.substr(sublime.Region(0, self.view.size())), buffer)
+            self.view.run_command('dired_rename_cancel')
 
     def enter(self, root, goto, expand=()):
         self.view.assign_syntax(BROWSE_SYNTAX)
