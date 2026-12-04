@@ -32,11 +32,11 @@ class SidebarExcludes:
         file_patterns = self.file_patterns + _patterns(folder, 'file_exclude_patterns')
         folder_match = _compile_patterns(folder_patterns, root, is_dir=True)
         file_match = _compile_patterns(file_patterns, root, is_dir=False)
-        prefix = _pattern_path(directory)
+        path = _pattern_path(directory)
 
         def excludes(name: str, is_dir: bool) -> bool:
             matcher = folder_match if is_dir else file_match
-            return bool(matcher.search(prefix + os.path.normcase(name)))
+            return matcher(path, os.path.normcase(name))
 
         return excludes
 
@@ -118,14 +118,36 @@ def _patterns(settings, key: str) -> tuple[str, ...]:
 
 
 @lru_cache(maxsize=256)
-def _compile_patterns(patterns: tuple[str, ...], root: str | None, *, is_dir: bool):
-    parsed = (_parse_pattern(pattern) for pattern in patterns)
-    alternatives = [
-        _pattern_regex(pattern, root, is_dir=is_dir)
-        for pattern in parsed
+def _compile_patterns(
+    patterns: tuple[str, ...], root: str | None, *, is_dir: bool
+) -> _Matcher:
+    parsed = [
+        pattern
+        for pattern in map(_parse_pattern, patterns)
         if pattern and (pattern.start != 'project' or root is not None)
     ]
-    return re.compile('|'.join(alternatives) or r'(?!)', re.DOTALL)
+    names = [_glob(p.body, star='[^/]*') for p in parsed if p.start == 'name']
+    paths = [
+        _pattern_regex(p, root, is_dir=is_dir)
+        for p in parsed
+        if p.start != 'name'
+    ]
+    return _Matcher(_union(names), _union(paths))
+
+
+class _Matcher(NamedTuple):
+    """Most patterns are plain names; only the rest has to see the full path."""
+    names: re.Pattern | None
+    paths: re.Pattern | None
+
+    def __call__(self, directory: str, name: str) -> bool:
+        if self.names and self.names.fullmatch(name):
+            return True
+        return bool(self.paths and self.paths.search(directory + name))
+
+
+def _union(alternatives: list[str]) -> re.Pattern | None:
+    return re.compile('|'.join(alternatives), re.DOTALL) if alternatives else None
 
 
 class _Pattern(NamedTuple):
@@ -162,14 +184,13 @@ def _parse_pattern(pattern: str) -> _Pattern | None:
 
 def _pattern_regex(pattern: _Pattern, root: str | None, *, is_dir: bool) -> str:
     start = {
-        'name': r'(?:\A|/)',
         'anywhere': r'(?:\A|/)',
         'absolute': r'\A/',
         'project': r'\A' + re.escape(_pattern_path(root or '')),
     }[pattern.start]
 
     # Unanchored path patterns match complete components anywhere in the
-    # path. Anchored paths and bare names must end at the entry itself.
+    # path. Anchored paths must end at the entry itself.
     if pattern.contents:
         # Directory targets can contain a file but cannot be the file itself.
         end = r'(?=/|\Z)' if is_dir else '/'
@@ -178,11 +199,13 @@ def _pattern_regex(pattern: _Pattern, root: str | None, *, is_dir: bool) -> str:
     else:
         end = r'\Z'
 
-    # A name never contains a slash; in a path, * crosses directories.
-    star = '[^/]*' if pattern.start == 'name' else '.*'
-    body = re.sub(r'\*+', '*', pattern.body)  # ** is just another spelling of *
-    body = re.escape(body).replace(r'\*', star).replace(r'\?', '[^/]')
-    return start + body + end
+    # In a path, * crosses directories.
+    return start + _glob(pattern.body, star='.*') + end
+
+
+def _glob(body: str, *, star: str) -> str:
+    body = re.sub(r'\*+', '*', body)  # ** is just another spelling of *
+    return re.escape(body).replace(r'\*', star).replace(r'\?', '[^/]')
 
 
 def _pattern_path(directory: str) -> str:
