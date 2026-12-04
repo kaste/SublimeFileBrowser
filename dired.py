@@ -388,6 +388,10 @@ class dired_refresh(TextCommand, DiredBaseCommand):
         if not goto and select_first_match and first_match:
             goto = first_match.full_path
         self.restore_selections(path, goto)
+        if not lines:
+            # Nothing to select; rest on the parent link, not on a hint.
+            parents = self.view.find_by_selector('text.dired dired.item.parent_dir')
+            self._add_sels([Region(parent.a) for parent in parents[:1]])
         self.refresh_mark_highlights()
         self.refresh_clipboard_highlights()
         # Persist expanded paths for future refreshes
@@ -1521,14 +1525,41 @@ class dired_collapse_all(TextCommand, DiredBaseCommand):
 
 # OTHER #############################################################
 
-class dired_toggle_hidden_files(TextCommand):
+class dired_toggle_hidden_files(TextCommand, DiredBaseCommand):
     def run(self, edit):
-        show = self.view.settings().get('dired_show_hidden_files', True)
-        self.view.settings().set('dired_show_hidden_files', not show)
+        settings = self.view.settings()
+        show = settings.get('dired_show_hidden_files', True)
+        settings.set('dired_show_hidden_files', not show)
         snapshot = filter_snapshots.get(self.view.id())
         if snapshot:
             snapshot.clear()
+
+        # Stay on the current entry, or the closest one above it that is
+        # still listed; from the parent link or a hint, go to the first entry.
+        index, row = settings.get('dired_index') or [], self.cursor_row()
+        here_and_above = [p for p in reversed(index[:row + 1]) if is_entry(p)]
+        on_entry = row < len(index) and is_entry(index[row])
         self.view.run_command('dired_refresh')
+
+        index, row = settings.get('dired_index') or [], self.cursor_row()
+        if on_entry and index[row:row + 1] == here_and_above[:1]:
+            return  # the refresh kept the cursor on its entry
+
+        entries = [p for p in index if is_entry(p)]
+        candidates = here_and_above if on_entry else []
+        target = next((p for p in candidates if p in entries), None)
+        target = target or next(iter(entries), None)
+        if target:
+            line = self.view.line(self.view.text_point(index.index(target), 0))
+            self._add_sels([Region(self._get_name_point(line))])
+
+    def cursor_row(self) -> int:
+        selections = self.view.sel()
+        return self.view.rowcol(selections[0].b)[0] if selections else 0
+
+
+def is_entry(indexed: str) -> bool:
+    return indexed not in ('', PARENT_SYM)
 
 
 class dired_toggle_system_files(TextCommand):

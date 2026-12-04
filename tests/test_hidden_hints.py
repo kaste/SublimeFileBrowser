@@ -54,6 +54,24 @@ class HiddenHintsTest(DeferrableTestCase):
         self.assertFalse(self.settings.get('dired_show_hidden_files'))
         hints = [self.view.substr(r) for r in self.hint_regions()]
         self.assertEqual(hints, ['(2 files hidden - press H to show)'])
+        parent, = self.view.find_by_selector('dired.item.parent_dir')
+        self.assertEqual(list(self.view.sel()), [sublime.Region(parent.a)])
+
+        # From the parent link, showing them goes to the first entry.
+        self.view.run_command('dired_toggle_hidden_files')
+        self.assertEqual(self.selected(), str(pycache / 'a.pyc'))
+
+    def test_toggling_h_keeps_the_entry_or_the_closest_one_above(self):
+        self.tree('a.py', 'b.pyc', 'c.py')
+        self.settings.set('dired_show_hidden_files', True)
+        retarget_dired_view(self.view, str(self.root), goto='c.py')
+        self.view.run_command('dired_toggle_hidden_files')
+        self.assertEqual(self.selected(), str(self.root / 'c.py'))
+
+        self.view.run_command('dired_toggle_hidden_files')
+        retarget_dired_view(self.view, str(self.root), goto='b.pyc')
+        self.view.run_command('dired_toggle_hidden_files')
+        self.assertEqual(self.selected(), str(self.root / 'a.py'))
 
     def test_going_up_from_a_hidden_folder_shows_it_in_the_parent(self):
         self.tree('__pycache__/a.pyc', 'keep.py', 'other/')
