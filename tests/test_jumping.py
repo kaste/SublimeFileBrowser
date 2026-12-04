@@ -51,6 +51,8 @@ class JumpPanelTest(DeferrableViewTestCase):
         self.browser = create_dired_view(self.window)
         self.addCleanup(self.browser.close)
         self.browser.settings().set('dired_autorefresh', False)
+        self.browser.settings().set('git_path', False)
+        self.browser.settings().set('hg_path', False)
 
     def open_panel(self):
         self.browser.run_command('dired_jump')

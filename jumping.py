@@ -7,7 +7,6 @@ from os.path import isdir, basename
 
 from .common import DiredBaseCommand
 from .show import show
-from .sidebar_excludes import directory_key
 
 
 def load_jump_points():
@@ -93,6 +92,10 @@ class dired_jump(TextCommand, DiredBaseCommand):
                 save_jump_points(points)
                 status_message("Jump point '{0}' was removed".format(name))
                 self.view.run_command('dired_refresh')
+
+
+def directory_key(path):
+    return os.path.join(os.path.normcase(os.path.normpath(path)), '')
 
 
 class dired_edit_jump_point(TextCommand, DiredBaseCommand):
