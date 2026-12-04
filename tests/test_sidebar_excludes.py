@@ -252,6 +252,11 @@ class SidebarExcludesTest(DeferrableTestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
+        # Listings start git in their directory. On Windows, a running process
+        # keeps its working directory from being deleted.
+        vcs = patch('FileBrowser.dired_misc.CallVCS')
+        vcs.start()
+        self.addCleanup(vcs.stop)
         existing = {w.id() for w in sublime.windows()}
         sublime.run_command('new_window')
         self.window, = (w for w in sublime.windows() if w.id() not in existing)
