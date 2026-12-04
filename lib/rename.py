@@ -163,23 +163,26 @@ def _name_key(name: str) -> str:
     return unicodedata.normalize('NFD', name.casefold())
 
 
+def no_replace_rename_available() -> bool:
+    """Tell whether the system offers a rename that never replaces.
+
+    A filesystem can still refuse that rename for a particular move.
+    """
+    return os.name == 'nt' or _native_no_replace_rename() is not None
+
+
 def rename_no_replace(source: str, target: str) -> None:
     if os.name == 'nt':
         rename_if_absent(source, target)
         return
 
     import ctypes
-    libc = ctypes.CDLL(None, use_errno=True)
-    src, dst = os.fsencode(source), os.fsencode(target)
-    if sys.platform == 'linux' and hasattr(libc, 'renameat2'):
-        # AT_FDCWD, RENAME_NOREPLACE
-        result = libc.renameat2(-100, src, -100, dst, 1)
-    elif sys.platform == 'darwin' and hasattr(libc, 'renamex_np'):
-        # RENAME_EXCL
-        result = libc.renamex_np(src, dst, 4)
-    else:
+    rename = _native_no_replace_rename()
+    if rename is None:
         result = -1
         ctypes.set_errno(errno.ENOSYS)
+    else:
+        result = rename(os.fsencode(source), os.fsencode(target))
 
     if result == 0:
         return
@@ -188,3 +191,15 @@ def rename_no_replace(source: str, target: str) -> None:
         raise OSError(code, 'No safe no-replace rename available for this '
                       'operation. Use another filesystem or file manager.', target)
     raise OSError(code, os.strerror(code), target)
+
+
+def _native_no_replace_rename():
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    if sys.platform == 'linux' and hasattr(libc, 'renameat2'):
+        # AT_FDCWD, RENAME_NOREPLACE
+        return lambda src, dst: libc.renameat2(-100, src, -100, dst, 1)
+    if sys.platform == 'darwin' and hasattr(libc, 'renamex_np'):
+        # RENAME_EXCL
+        return lambda src, dst: libc.renamex_np(src, dst, 4)
+    return None

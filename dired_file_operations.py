@@ -18,7 +18,8 @@ from sublime_plugin import TextCommand
 from .common import (
     DiredBaseCommand, display_path_separator, relative_path, emit_event,
     NT, PARENT_SYM, RENAME_SYNTAX)
-from .lib.rename import RenameMove, plan_renames, rename_no_replace
+from .lib.rename import (
+    RenameMove, no_replace_rename_available, plan_renames, rename_no_replace)
 from . import prompt
 from .busy_spinner import busy_indicator
 
@@ -152,6 +153,11 @@ class dired_rename(TextCommand, DiredBaseCommand):
     def run(self, edit):
         if not self.filecount():
             return sublime.status_message('Directory seems empty, nothing could be renamed')
+        if not no_replace_rename_available():
+            # Say so now, not after the user has typed the new names.
+            return sublime.error_message(
+                'FileBrowser Rename needs a rename that never replaces an entry, '
+                'and this system offers none. Use another file manager.')
 
         root = self.get_path()
         view = self.view

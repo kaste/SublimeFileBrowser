@@ -243,6 +243,17 @@ class RenameCollisionTest(DeferrableViewTestCase):
                 self.assert_refused('Use another filesystem or file manager')
             self.assertEqual(self.contents(Path(root)), {'source': 'contents'})
 
+    @skipIf(os.name == 'nt', 'Windows uses a no-replace os.rename')
+    def test_without_no_replace_primitive_rename_mode_is_not_entered(self):
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, 'source').write_text('contents')
+            with patch('ctypes.CDLL', return_value=object()), \
+                    patch.object(sublime, 'error_message') as error:
+                self.enter(root, 'source')
+            self.assertIn('Use another file manager', error.call_args.args[0])
+            self.assertFalse(self.view.settings().get('dired_rename_mode'))
+            self.assertTrue(self.view.is_read_only())
+
     def test_interrupted_swap_reports_moves_and_rescans(self):
         with tempfile.TemporaryDirectory() as root:
             a = Path(root, 'a')
