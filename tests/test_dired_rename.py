@@ -170,5 +170,35 @@ class DiredRenameTest(DeferrableViewTestCase):
             error.assert_called_once_with('You cannot add or remove lines')
             self.view.run_command('dired_rename_cancel')
 
+    def test_refuse_edits_made_against_another_listing(self):
+        with tempfile.TemporaryDirectory() as root:
+            a, b = str(Path(root, 'a')), str(Path(root, 'b'))
+            for path in (a, b):
+                Path(path).touch()
+            self.view.assign_syntax(BROWSE_SYNTAX)
+            settings = self.view.settings()
+            settings.set('dired_autorefresh', False)
+            retarget_dired_view(self.view, root, goto='a')
+            self.view.run_command('dired_rename')
+
+            index = settings.get('dired_index')
+            swapped = [{a: b, b: a}.get(path, path) for path in index]
+            parent = os.path.dirname(root) + os.sep
+            for key, value in (('dired_index', swapped), ('dired_path', parent)):
+                original = settings.get(key)
+                settings.set(key, value)
+                # The index is cached per buffer change.
+                self.view.run_command('insert', {'characters': 'x'})
+                with mock.patch.object(sublime, 'error_message') as error:
+                    self.view.run_command('dired_rename_commit')
+                self.assertIn('listing changed', error.call_args.args[0])
+                self.assertTrue(settings.get('dired_rename_mode'))
+                settings.set(key, original)
+
+            self.assertEqual(sorted(os.listdir(root)), ['a', 'b'])
+            self.view.run_command('insert', {'characters': 'x'})
+            self.view.run_command('dired_rename_commit')
+            self.assertEqual(sorted(os.listdir(root)), ['b', 'xxxa'])
+
     def line(self, row):
         return self.view.substr(self.view.line(self.view.text_point(row, 0)))

@@ -163,11 +163,11 @@ class dired_rename(TextCommand, DiredBaseCommand):
 
         # A backslash is legal filename text on POSIX, not an editable separator.
         dir_sep = display_path_separator(view.settings()) if NT else os.sep
-        before = []
+        entries = []
         for row, entry in enumerate(index):
             if not entry or entry == PARENT_SYM:
                 continue
-            before.append(entry[len(root):])
+            entries.append(entry)
             line = view.line(view.text_point(row, 0))
             prefix = view.substr(Region(line.a, self._get_name_point(line)))
             stem = entry.rstrip(os.sep)
@@ -176,7 +176,8 @@ class dired_rename(TextCommand, DiredBaseCommand):
                 lines[row] += dir_sep
 
         emit_event('ignore_view', view.id())
-        view.settings().set('rename', before)
+        # The edits only make sense against this listing; see `read_edits`.
+        view.settings().set('rename', {'root': root, 'entries': entries})
         view.settings().set('dired_rename_mode', True)
         view.set_read_only(False)
         view.assign_syntax(RENAME_SYNTAX)
@@ -246,8 +247,16 @@ class dired_rename_commit(TextCommand, DiredBaseCommand):
 
         The third list holds the final relative paths of expanded directories.
         """
-        before = self.view.settings().get('rename')
+        snapshot = self.view.settings().get('rename')
         self.load_index()
+        root = self.get_path()
+        entries = [entry for entry in self.index if entry and entry != PARENT_SYM]
+        if snapshot != {'root': root, 'entries': entries}:
+            raise EditRefused(
+                'The listing changed during Rename mode.\n\n'
+                'Press Escape to discard the edits and start again.')
+
+        before = [entry[len(root):] for entry in entries]
         if self.view.rowcol(self.view.size())[0] + 1 != len(self.index):
             raise EditRefused('You cannot add or remove lines')
 
