@@ -117,6 +117,32 @@ class RenameCollisionTest(DeferrableViewTestCase):
             finally:
                 editor.close()
 
+    def test_renamed_directory_retargets_buffers_below_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            # Buffers are matched by spelling. Spell the root like Sublime
+            # does, e.g. not as RUNNER~1 on Windows.
+            root = os.path.realpath(tmp)
+            folder = Path(root, 'folder')
+            (folder / 'deep').mkdir(parents=True)
+            files = [folder / 'a', folder / 'deep' / 'b']
+            for file in files:
+                file.write_text(file.name)
+            self.view = self.window.new_file()
+            self.view.set_scratch(True)
+            self.addCleanup(self.view.close)
+            editors = [self.window.open_file(str(file)) for file in files]
+            try:
+                yield lambda: not any(editor.is_loading() for editor in editors)
+                self.enter(root, folder)
+                self.rename(folder, 'renamed' + os.sep)
+                self.commit()
+                renamed = Path(root, 'renamed')
+                self.assertEqual([editor.file_name() for editor in editors],
+                                 [str(renamed / 'a'), str(renamed / 'deep' / 'b')])
+            finally:
+                for editor in editors:
+                    editor.close()
+
     def test_swaps_a_directory_and_file(self):
         with tempfile.TemporaryDirectory() as root:
             folder = Path(root, 'folder')

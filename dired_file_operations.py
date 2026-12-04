@@ -225,7 +225,7 @@ class dired_rename_commit(TextCommand, DiredBaseCommand):
         except (ValueError, OSError) as error:
             return sublime.error_message(f'FileBrowser Rename: {error}')
 
-        done, error = apply_moves(moves, self.view.window())
+        done, error = apply_moves(moves)
         if error and not done:
             return sublime.error_message(error)  # Keep the edits to correct.
         if error:
@@ -307,7 +307,7 @@ class EditRefused(Exception):
     """The Rename buffer cannot be read as a set of new names."""
 
 
-def apply_moves(moves: list[RenameMove], window) -> tuple[int, str]:
+def apply_moves(moves: list[RenameMove]) -> tuple[int, str]:
     """Run `moves` in order. Return how many completed and why it stopped."""
     for count, (source, target, editor_parent) in enumerate(moves):
         try:
@@ -316,15 +316,22 @@ def apply_moves(moves: list[RenameMove], window) -> tuple[int, str]:
             return count, f'Could not rename {source} → {target}:\n{error}'
         print(f'FileBrowser rename: {source} → {target}')
         retarget(join(editor_parent, basename(source)),
-                 join(editor_parent, basename(target)), window)
+                 join(editor_parent, basename(target)))
     return len(moves), ''
 
 
-def retarget(a, b, window=None):
-    for w in [window] if window else sublime.windows():
-        if view := w.find_open_file(a):
-            view.retarget(b)
-            return
+def retarget(a: str, b: str) -> None:
+    """Point every open buffer at or below path `a` to the same place in `b`."""
+    a, b = a.rstrip(os.sep), b.rstrip(os.sep)
+    old = os.path.normcase(a)
+    for window in sublime.windows():
+        for view in window.views(include_transient=True):
+            name = view.file_name()
+            if not name:
+                continue
+            key = os.path.normcase(name)
+            if key == old or key.startswith(old + os.sep):
+                view.retarget(b + name[len(a):])
 
 
 class dired_copy_files(TextCommand, DiredBaseCommand):
