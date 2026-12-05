@@ -17,6 +17,7 @@ import sublime
 from sublime import Region
 
 from . import status
+from .lib.utils import directory_key
 from .sidebar_excludes import SidebarExcludes
 
 flatten = chain.from_iterable
@@ -1104,11 +1105,16 @@ def _do_scandir(path: str) -> list[EntryInfo]:
     return items
 
 
-def display_path(folder):
-    display = folder
-    home = os.path.expanduser("~")
-    if folder.startswith(home):
-        display = folder.replace(home, "~", 1)
+def display_path(folder: str) -> str:
+    """Abbreviate the home directory without changing the displayed name's case."""
+    home = os.path.expanduser('~')
+    if not directory_key(folder).startswith(directory_key(home)):
+        return folder
+
+    relative = os.path.relpath(folder, home)
+    display = '~' if relative == os.curdir else join('~', relative)
+    if folder.endswith((os.sep, os.altsep or os.sep)):
+        display += folder[-1]
     return display
 
 

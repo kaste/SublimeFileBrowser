@@ -5,7 +5,7 @@ from sublime_plugin import TextCommand
 import os
 from os.path import isdir, basename
 
-from .common import DiredBaseCommand
+from .common import DiredBaseCommand, display_path
 from .lib.utils import directory_key
 from .show import show
 
@@ -164,11 +164,8 @@ class dired_jump_list_render(TextCommand):
         return name + " " * (self.max_len_names - len(name) + self.col_padding)
 
     def display_path(self, folder):
-        display = folder.rstrip(os.sep)
-        home = os.path.expanduser("~")
+        display = display_path(folder)
         label_characters = self.view_width - 4 - (self.col_padding*2) - self.max_len_names
-        if folder.startswith(home):
-            display = folder.replace(home, "~", 1)
         if len(display) > label_characters:
             chars = int(label_characters/2)
             display = display[:chars] + "…" + display[-chars:]
