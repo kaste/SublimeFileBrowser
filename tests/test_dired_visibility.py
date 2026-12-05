@@ -224,6 +224,7 @@ class VisibilityLayoutTest(DeferrableViewTestCase):
             settings.set('dired_autorefresh', False)
             settings.set('dired_show_hidden_files', True)
             settings.set('dired_hidden_files_patterns', ['dir*'])
+            settings.set('dired_visibility_labels', 'text')
             retarget_dired_view(self.view, root, goto=folder.name)
             for stats in (True, False):
                 settings.set('dired_show_stats', stats)

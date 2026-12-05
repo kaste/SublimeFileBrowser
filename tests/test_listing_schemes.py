@@ -301,6 +301,28 @@ class SchemeFilesTest(unittest.TestCase):
             schemes.prune_unused()
             self.assertEqual(len(list(root.iterdir())), 2)
 
+    def test_highlight_setting_rewrites_only_visibility_rules_in_cached_scheme(self):
+        filename = 'Mariana' + schemes.EXTENSION
+        settings = {'color_scheme': filename}
+        visibility = {'FileBrowser: hidden', 'FileBrowser: excluded'}
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(schemes.sublime, 'load_settings', return_value=settings), \
+                patch.object(schemes, 'output_directory', return_value=Path(tmp)), \
+                patch.multiple(schemes, _ready=set(), _used={}, _defaults=(),
+                               _overrides=None, _highlight_visibility=True):
+            def rules():
+                schemes.settings_changed()
+                content = (Path(tmp) / filename).read_text(encoding='utf-8')
+                return json.loads(content[len(schemes.HEADER):])['rules']
+
+            default = rules()
+            self.assertTrue(visibility.issubset({r['name'] for r in default}))
+            settings['dired_highlight_hidden_and_excluded'] = False
+            self.assertEqual(rules(), [r for r in default if r['name'] not in visibility])
+            del settings['dired_highlight_hidden_and_excluded']
+            self.assertEqual(rules(), default)
+
     def test_generated_extension_does_not_keep_an_uninstalled_scheme_alive(self):
         name = 'Sone (alt)' + schemes.EXTENSION
         with tempfile.TemporaryDirectory() as tmp:
