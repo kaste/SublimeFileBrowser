@@ -181,9 +181,18 @@ def render(probe, source, layers):
     def scheme_styles_region(scope):
         return any(sublime.score_selector(scope, selector) for selector in selectors)
 
+    def scheme_styles_flag(flag):
+        # Only selectors that need the flag count, not broad ones like "string".
+        plain = 'text.dired dired.item.file string.name.file.dired'
+        flagged = plain.replace(' string', ' {} string'.format(flag))
+        return any(sublime.score_selector(flagged, selector)
+                   and not sublime.score_selector(plain, selector)
+                   for selector in selectors)
+
     rules = listing_rules(probe.style(), gutter, layers, punctuation, name_inks=inks,
                           scope_foreground=lambda scope: style(scope)['foreground'],
-                          scheme_styles_region=scheme_styles_region)
+                          scheme_styles_region=scheme_styles_region,
+                          scheme_styles_flag=scheme_styles_flag)
     return HEADER + json.dumps({'rules': rules}, indent=2) + '\n'
 
 

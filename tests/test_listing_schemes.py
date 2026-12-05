@@ -10,7 +10,16 @@ import sublime
 from unittesting import DeferrableViewTestCase
 
 from FileBrowser import listing_color_schemes as schemes
+from FileBrowser.common import COLUMN_SEP, SEGMENT_SEP, encode_flags
 from FileBrowser.show import create_dired_view
+
+
+def item_line(icon, name, note='', stats=()):
+    """A listing row in the line structure, see MODEL-LINE-STRUCTURE.md."""
+    pad = '\t' if note else ''
+    line = (SEGMENT_SEP + encode_flags(0) + SEGMENT_SEP + icon + ' ' + SEGMENT_SEP
+            + name + pad + SEGMENT_SEP + note)
+    return line + ''.join('  ' + COLUMN_SEP + column for column in stats)
 
 
 class ListingSchemeTest(DeferrableViewTestCase):
@@ -141,7 +150,7 @@ class ListingSchemeTest(DeferrableViewTestCase):
             yellowish = self.view.style()['yellowish']
             schemes.synchronize(Path(tmp), {'Breakers' + schemes.EXTENSION: contents})
             self.view.assign_syntax('Packages/FileBrowser/dired.sublime-syntax')
-            text = 'Root\n——[RENAME MODE]——\n≡ sample.txt\u200b 42'
+            text = 'Root\n——[RENAME MODE]——\n' + item_line('≡', 'sample.txt', stats=('42', '', ''))
             self.view.run_command('append', {'characters': text})
             style = self.view.style_for_scope
             yield lambda: style('item.modified.dired')['foreground'] == yellowish

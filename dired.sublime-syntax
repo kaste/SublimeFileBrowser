@@ -3,27 +3,39 @@
 name: dired
 hidden: true
 scope: text.dired
+
+# --- Line layout -------------------------------------------------------------------
+# COLUMN_SEP (here: '|') starts an aligned column. SEGMENT_SEP (here: ',') separates
+# segments of a column without affecting alignment. Note: The characters are only
+# invisible because dired views set "draw_unicode_white_space": "none".
+#
+#   '            Item           |Size|Mtime|Attrs'
+#   'Indent,Flags,Icon,Name,Note|Size|Mtime|Attrs'
+#
+# See MODEL-LINE-STRUCTURE.md for details.
+# -----------------------------------------------------------------------------------
+
+variables:
+  col: '\x{2063}'                       # COLUMN_SEP
+  seg: '\x{200B}'                       # SEGMENT_SEP
+  on:  '\x{200D}'                       # BIT_ON
+  off: '\x{200C}'                       # BIT_OFF
+  # on:  '\x{2064}'                     # BIT_ON  (Debug, see common.py)
+  # off: '\x{2060}'                     # BIT_OFF (Debug, see common.py)
+
+  bit: '[{{on}}{{off}}]'                # Any Bit
+  ch:  '[^{{col}}{{seg}}\n]'            # Anything but separators and newline
+  to_icon: '\t*{{seg}}{{bit}}*{{seg}}'  # From line start to just before the icon
+
 contexts:
   main:
-    - match: '^(\s*)([▸▾] )([^\/]*?)([/\\])?\s*(<.*>)?(\s*\x{200B}(.*))?$'
-      scope: dired.item.directory
-      captures:
-        1: indent
-        2: punctuation.definition.directory.symbol.dired
-        3: string.name.directory.dired
-        4: punctuation.definition.directory.slash.dired
-        5: string.error.dired
-        6: string.name.directory.stats.dired
-    - match: '^(\s*)(≡ )(.*?(\.[^\.\n]+?)?)(\s*\x{200B}(.*))?$'
-      scope: dired.item.file
-      captures:
-        1: indent
-        2: punctuation.definition.file.symbol.dired
-        3: string.name.file.dired
-        4: string.name.file.extension.dired
-        5: string.name.file.stats.dired
+    - match: '^(?={{to_icon}}[▸▾] {{seg}})'
+      push: [directory-item, indent]
+    - match: '^(?={{to_icon}}≡ {{seg}})'
+      push: [file-item, indent]
     - include: heading
 
+  # Shared with the Rename syntax (rename/dired.sublime-syntax).
   heading:
     - match: '^⠤(\s*\[.+\]){0,1}$'
       scope: dired.item.parent_dir
@@ -43,3 +55,112 @@ contexts:
             2: punctuation.definition.rename_mode.dired
             3: punctuation.definition.separator.dired
           pop: true
+
+  # COMPATIBILITY
+  # --- line scopes (kept for Python code that checks them at line start) -----
+
+  directory-item:
+    - meta_content_scope: dired.item.directory
+    - include: pop-at-eol
+
+  file-item:
+    - meta_content_scope: dired.item.file
+    - include: pop-at-eol
+
+  # NEW STRUCTURE ONLY
+  # --- Indent segment ------------------------------------------------------------
+
+  indent:
+    - match: '^\t*'                       # stops before the SEG, the flag checks need it
+      scope: indent                       # dired.item.indent
+      set: flag-link
+
+
+  # --- Flags segment -------------------------------------------------------------
+  # One check per scoped flag, {n} is its bit index after the SEG.  If it's set, its
+  # scope covers the rest of the line.  The inner include goes on to the next flag
+  # if it's set, the outer one if it's not.
+  # No scope: 0 DIR, 2 EXEC (reserved), 5 unused, 6 OPEN, 7 unused
+
+  flag-link:
+    - match: '(?={{seg}}{{bit}}{1}{{on}})'
+      push:
+        - meta_content_scope: dired.link
+        - include: flag-hidden
+    - include: flag-hidden
+
+  flag-hidden:
+    - match: '(?={{seg}}{{bit}}{3}{{on}})'
+      push:
+        - meta_content_scope: dired.hidden            # attribute or pattern, what H hides
+        - include: flag-system
+    - include: flag-system
+
+  flag-system:
+    - match: '(?={{seg}}{{bit}}{4}{{on}})'
+      push:
+        - meta_content_scope: dired.fileattr.system
+        - include: flags-end
+    - include: flags-end
+
+  flags-end:
+    - match: '{{seg}}{{bit}}*'            # consumes the SEG and the whole segment
+      push: icon                          # not `set`, that would drop the last flag's scope
+    - include: pop-at-eol                 # shared by all flag contexts and pushed blocks
+
+
+  # --- Icon, Name and Note segments ------------------------------------------------
+  # The icon decides between directory and file and sets the contexts for the rest
+  # of the line.  The list runs from right to left: name, note, stats.
+
+  icon:
+    - match: '{{seg}}([▸▾] )'
+      captures:
+        1: punctuation.definition.directory.symbol.dired
+      set: [stats-directory, note, name-directory]
+    - match: '{{seg}}(≡ )'
+      captures:
+        1: punctuation.definition.file.symbol.dired
+      set: [stats-file, note, name-file]
+    - include: pop-at-eol
+
+  name-directory:
+    - match: '{{seg}}({{ch}}*?)([/\\])?\t?(?={{seg}})'
+      captures:
+        1: string.name.directory.dired
+        2: punctuation.definition.directory.slash.dired
+      pop: true
+    - include: pop-at-eol
+
+  name-file:
+    - match: '{{seg}}({{ch}}*?(\.[^.{{seg}}{{col}}\n]+?)?)(?={{seg}})'
+      captures:
+        1: string.name.file.dired
+        2: string.name.file.extension.dired
+      pop: true
+    - include: pop-at-eol
+
+  note:
+    - match: '{{seg}}(<{{ch}}*>)?'
+      captures:
+        1: string.error.dired
+      pop: true
+    - include: pop-at-eol
+
+  # --- Stats columns ---------------------------------------------------------------
+
+  stats-directory:
+    - match: '{{col}}([^{{col}}\n]*)'
+      captures:
+        1: string.name.directory.stats.dired
+    - include: pop-at-eol
+
+  stats-file:
+    - match: '{{col}}([^{{col}}\n]*)'
+      captures:
+        1: string.name.file.stats.dired
+    - include: pop-at-eol
+
+  pop-at-eol:
+    - match: '(?=\n)'
+      pop: true

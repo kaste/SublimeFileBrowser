@@ -2,13 +2,23 @@ import sublime
 from unittesting import DeferrableViewTestCase
 
 from FileBrowser import listing_color_schemes as schemes
-from FileBrowser.common import BROWSE_SYNTAX, RENAME_SYNTAX
+from FileBrowser.common import BROWSE_SYNTAX, RENAME_SYNTAX, COLUMN_SEP, SEGMENT_SEP, encode_flags
+
+
+def item_line(icon, name, note='', stats=()):
+    """A listing row in the line structure, see MODEL-LINE-STRUCTURE.md."""
+    pad = '\t' if note else ''
+    line = (SEGMENT_SEP + encode_flags(0) + SEGMENT_SEP + icon + ' ' + SEGMENT_SEP
+            + name + pad + SEGMENT_SEP + note)
+    return line + ''.join('  ' + COLUMN_SEP + column for column in stats)
 
 
 class DiredSyntaxTest(DeferrableViewTestCase):
     def test_listing_rows_end_their_names_before_the_stats(self):
         self.view.assign_syntax(BROWSE_SYNTAX)
-        self.show('Root', '———————', '⠤', '▸ dir/\t<empty>  ​ DIR', '≡ a.txt ​ 42')
+        self.show('Root', '———————', '⠤',
+                  item_line('▸', 'dir/', '<empty>', stats=('DIR', '', '')),
+                  item_line('≡', 'a.txt', stats=('42', '', '')))
         self.assertScope('dir', 'string.name.directory.dired')
         self.assertScope('<empty>', 'string.error.dired')
         self.assertScope('42', 'string.name.file.stats.dired')

@@ -4,12 +4,13 @@ import tempfile
 import sublime
 from unittesting import DeferrableViewTestCase
 
+from FileBrowser.common import SEGMENT_SEP
 from FileBrowser.show import retarget_dired_view
 
 
 class HorizontalNavigationTest(DeferrableViewTestCase):
     def test_arrows_move_within_a_file_name(self):
-        point = self.point_for(self.first) + 4
+        point = self.name_point(self.first) + 2
         self.select(sublime.Region(point))
         index = self.view.settings().get('dired_index')
 
@@ -21,7 +22,7 @@ class HorizontalNavigationTest(DeferrableViewTestCase):
         self.assertEqual(self.view.settings().get('dired_index'), index)
 
     def test_arrows_collapse_filename_selections_normally(self):
-        start = self.point_for(self.first) + 2
+        start = self.name_point(self.first)
         end = start + len('first.txt')
         for forward, expected in ((True, end), (False, start)):
             for selection in (sublime.Region(start, end), sublime.Region(end, start)):
@@ -30,7 +31,7 @@ class HorizontalNavigationTest(DeferrableViewTestCase):
                 yield lambda: list(self.view.sel()) == [sublime.Region(expected)]
 
     def test_arrows_move_multiple_file_cursors(self):
-        points = [self.point_for(path) + 4 for path in (self.first, self.second)]
+        points = [self.name_point(path) + 2 for path in (self.first, self.second)]
         self.select(*(sublime.Region(point) for point in points))
 
         self.view.run_command('dired_move_horizontal', {'forward': True})
@@ -55,7 +56,7 @@ class HorizontalNavigationTest(DeferrableViewTestCase):
 
     def test_right_holds_eol_cursors_while_other_cursors_move(self):
         end = self.view.line(self.point_for(self.first)).b
-        point = self.point_for(self.second) + 4
+        point = self.name_point(self.second) + 2
         self.select(sublime.Region(end), sublime.Region(point))
 
         self.view.run_command('dired_move_horizontal', {'forward': True})
@@ -97,7 +98,7 @@ class HorizontalNavigationTest(DeferrableViewTestCase):
         self.assertEqual(self.view.settings().get('dired_expanded_paths'), expanded)
 
     def test_right_collapses_a_directory_name_selection_without_expanding(self):
-        start = self.point_for(self.folder) + 2
+        start = self.name_point(self.folder)
         end = start + len('folder')
         self.select(sublime.Region(start, end))
         index = self.view.settings().get('dired_index')
@@ -109,7 +110,7 @@ class HorizontalNavigationTest(DeferrableViewTestCase):
         self.assertNotIn(self.child, self.view.settings().get('dired_index'))
 
     def test_right_collapses_a_selection_ending_at_eol(self):
-        start = self.point_for(self.first) + 2
+        start = self.name_point(self.first)
         end = self.view.line(start).b
         self.select(sublime.Region(start, end))
 
@@ -119,24 +120,26 @@ class HorizontalNavigationTest(DeferrableViewTestCase):
     def test_right_from_bol_or_the_prefix_jumps_to_the_current_item_name(self):
         yield from self.expand_folder()
         index = self.view.settings().get('dired_index')
-        for path, prefix_length in ((self.first, 2), (self.folder, 2), (self.child, 3)):
+        for path in (self.first, self.folder, self.child):
             bol = self.point_for(path)
-            for offset in range(prefix_length):
+            name = self.name_point(path)
+            for offset in range(name - bol):
                 self.select(sublime.Region(bol + offset))
 
                 self.view.run_command('dired_move_horizontal', {'forward': True})
-                yield lambda: list(self.view.sel()) == [sublime.Region(bol + prefix_length)]
+                yield lambda: list(self.view.sel()) == [sublime.Region(name)]
 
                 self.assertEqual(self.view.settings().get('dired_index'), index)
 
     def test_right_handles_prefix_and_interior_cursors_together(self):
         yield from self.expand_folder()
         bol = self.point_for(self.child)
-        point = self.point_for(self.first) + 4
+        point = self.name_point(self.first) + 2
         self.select(sublime.Region(bol), sublime.Region(point))
 
         self.view.run_command('dired_move_horizontal', {'forward': True})
-        expected = sorted([sublime.Region(bol + 3), sublime.Region(point + 1)])
+        expected = sorted([sublime.Region(self.name_point(self.child)),
+                           sublime.Region(point + 1)])
         yield lambda: list(self.view.sel()) == expected
 
     def test_left_from_bol_moves_to_the_previous_item_name_without_folding(self):
@@ -149,8 +152,7 @@ class HorizontalNavigationTest(DeferrableViewTestCase):
             (self.folder, self.folder),
         ):
             self.select(sublime.Region(self.point_for(path)))
-            prefix_length = 3 if previous == self.child else 2
-            expected = self.point_for(previous) + prefix_length
+            expected = self.name_point(previous)
 
             self.view.run_command('dired_move_horizontal', {'forward': False})
             yield lambda: list(self.view.sel()) == [sublime.Region(expected)]
@@ -159,12 +161,12 @@ class HorizontalNavigationTest(DeferrableViewTestCase):
 
     def test_left_handles_bol_and_interior_cursors_together(self):
         yield from self.expand_folder()
-        point = self.point_for(self.first) + 4
+        point = self.name_point(self.first) + 2
         self.select(sublime.Region(self.point_for(self.child)), sublime.Region(point))
 
         self.view.run_command('dired_move_horizontal', {'forward': False})
         expected = sorted([
-            sublime.Region(self.point_for(self.folder) + 2), sublime.Region(point - 1)
+            sublime.Region(self.name_point(self.folder)), sublime.Region(point - 1)
         ])
         yield lambda: list(self.view.sel()) == expected
 
@@ -172,7 +174,7 @@ class HorizontalNavigationTest(DeferrableViewTestCase):
 
     def test_marked_directory_does_not_prevent_file_cursor_movement(self):
         self.view.settings().set('dired_marked_paths', [self.folder])
-        point = self.point_for(self.first) + 4
+        point = self.name_point(self.first) + 2
         self.select(sublime.Region(point))
 
         self.view.run_command('dired_move_horizontal', {'forward': True})
@@ -183,7 +185,7 @@ class HorizontalNavigationTest(DeferrableViewTestCase):
 
     def test_left_on_a_nested_file_does_not_collapse_its_parent(self):
         yield from self.expand_folder()
-        point = self.point_for(self.child) + 4
+        point = self.name_point(self.child) + 1
         self.select(sublime.Region(point))
 
         self.view.run_command('dired_move_horizontal', {'forward': False})
@@ -194,7 +196,7 @@ class HorizontalNavigationTest(DeferrableViewTestCase):
 
     def test_arrows_still_expand_and_collapse_directories(self):
         yield from self.expand_folder()
-        self.select(sublime.Region(self.point_for(self.folder) + 2))
+        self.select(sublime.Region(self.name_point(self.folder)))
 
         self.view.run_command('dired_move_horizontal', {'forward': False})
         yield lambda: self.child not in self.view.settings().get('dired_index')
@@ -203,8 +205,8 @@ class HorizontalNavigationTest(DeferrableViewTestCase):
 
     def test_mixed_file_and_directory_cursors_still_expand_directories(self):
         self.select(
-            sublime.Region(self.point_for(self.folder) + 2),
-            sublime.Region(self.point_for(self.first) + 2),
+            sublime.Region(self.name_point(self.folder)),
+            sublime.Region(self.name_point(self.first)),
         )
 
         self.view.run_command('dired_move_horizontal', {'forward': True})
@@ -215,7 +217,7 @@ class HorizontalNavigationTest(DeferrableViewTestCase):
 
     def test_left_collapses_a_directory_name_selection_without_folding(self):
         yield from self.expand_folder()
-        start = self.point_for(self.folder) + 2
+        start = self.name_point(self.folder)
         for selection in (sublime.Region(start, start + 3), sublime.Region(start + 3, start)):
             self.select(selection)
 
@@ -226,7 +228,7 @@ class HorizontalNavigationTest(DeferrableViewTestCase):
 
     def test_left_moves_inside_directory_names_without_folding(self):
         yield from self.expand_folder()
-        point = self.point_for(self.folder) + 4
+        point = self.name_point(self.folder) + 2
         self.select(sublime.Region(point))
 
         self.view.run_command('dired_move_horizontal', {'forward': False})
@@ -235,7 +237,7 @@ class HorizontalNavigationTest(DeferrableViewTestCase):
         self.assertIn(self.child, self.view.settings().get('dired_index'))
 
     def test_left_stops_at_a_root_file_name_without_entering_the_prefix(self):
-        start = self.point_for(self.first) + 2
+        start = self.name_point(self.first)
         self.select(sublime.Region(start + 1))
 
         self.view.run_command('dired_move_horizontal', {'forward': False})
@@ -248,8 +250,7 @@ class HorizontalNavigationTest(DeferrableViewTestCase):
 
     def test_left_at_a_nested_file_name_start_collapses_its_parent(self):
         yield from self.expand_folder()
-        # The child line has one indentation tab before the icon and space.
-        start = self.point_for(self.child) + 3
+        start = self.name_point(self.child)
         self.select(sublime.Region(start))
 
         self.view.run_command('dired_move_horizontal', {'forward': False})
@@ -259,8 +260,8 @@ class HorizontalNavigationTest(DeferrableViewTestCase):
 
     def test_left_preserves_boundary_cursors_when_other_cursors_can_move(self):
         yield from self.expand_folder()
-        boundary = self.point_for(self.child) + 3
-        point = self.point_for(self.first) + 4
+        boundary = self.name_point(self.child)
+        point = self.name_point(self.first) + 2
         self.select(sublime.Region(boundary), sublime.Region(point))
 
         self.view.run_command('dired_move_horizontal', {'forward': False})
@@ -271,7 +272,7 @@ class HorizontalNavigationTest(DeferrableViewTestCase):
 
     def test_left_collapses_a_line_selection_without_folding(self):
         yield from self.expand_folder()
-        self.select(sublime.Region(self.point_for(self.child) + 4))
+        self.select(sublime.Region(self.name_point(self.child) + 1))
         # This is the built-in command used by Ctrl+L.
         self.view.run_command('expand_selection', {'to': 'line'})
         yield lambda: not self.view.sel()[0].empty()
@@ -284,7 +285,7 @@ class HorizontalNavigationTest(DeferrableViewTestCase):
 
     def test_explicit_fold_still_collapses_from_a_nested_file(self):
         yield from self.expand_folder()
-        self.select(sublime.Region(self.point_for(self.child) + 4))
+        self.select(sublime.Region(self.name_point(self.child) + 1))
 
         self.view.run_command('dired_fold')
         yield lambda: self.child not in self.view.settings().get('dired_index')
@@ -317,13 +318,22 @@ class HorizontalNavigationTest(DeferrableViewTestCase):
         yield lambda: self.first in (self.view.settings().get('dired_index') or [])
 
     def expand_folder(self):
-        self.select(sublime.Region(self.point_for(self.folder) + 2))
+        self.select(sublime.Region(self.name_point(self.folder)))
         self.view.run_command('dired_move_horizontal', {'forward': True})
         yield lambda: self.child in self.view.settings().get('dired_index')
 
     def point_for(self, path):
         row = self.view.settings().get('dired_index').index(path)
         return self.view.text_point(row, 0)
+
+    def name_point(self, path):
+        """Where the row's name starts: after its third SEGMENT_SEP."""
+        bol = self.point_for(path)
+        text = self.view.substr(self.view.line(bol))
+        column = -1
+        for _ in range(3):
+            column = text.index(SEGMENT_SEP, column + 1)
+        return bol + column + 1
 
     def select(self, *regions):
         self.view.sel().clear()
