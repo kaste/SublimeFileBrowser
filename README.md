@@ -353,8 +353,7 @@ When you are in *Jump List View* pressing <kbd>P</kbd> (Shift + p) allow you to 
 
 When a jump point is opened in *Browse Mode* pressing <kbd>P</kbd> will also do the same.
 
-**NOTE**: When a jump point is opened in *Browse Mode* the path in the header is prefixed with name
-of the jump point.
+In *Browse Mode*, `★ →` before the path in the header means the current directory is a jump point.
 
 ### Hidden files
 FileBrowser respects Sublime’s `folder_exclude_patterns` and `file_exclude_patterns`.
