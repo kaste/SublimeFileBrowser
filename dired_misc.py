@@ -18,7 +18,7 @@ from datetime import datetime
 import sublime
 import sublime_plugin
 from sublime import Region
-from sublime_plugin import TextCommand, EventListener
+from sublime_plugin import TextCommand, WindowCommand, EventListener
 
 from .common import (
     DiredBaseCommand, hijack_window, get_group, emit_event,
@@ -228,27 +228,27 @@ class dired_open_in_new_window(TextCommand, DiredBaseCommand):
 
         self.open_in_subl(files)
 
-        def run_on_new_window():
-            settings = sublime.load_settings('dired.sublime-settings')
-            open_on_jump = settings.get('dired_open_on_jump', 'left')
-
-            if open_on_jump:
-                options = {"immediate": True, "project": True}
-
-                if open_on_jump in ['left', 'right']:
-                    options["other_group"] = open_on_jump
-
-                sublime.active_window().run_command("dired", options)
-
-        sublime.set_timeout(run_on_new_window, 200)
-
     def open_in_subl(self, files):
         executable_path = sublime.executable_path()
         if OSX:
             app_path = executable_path[:executable_path.rfind(".app/") + 5]
             executable_path = app_path + "Contents/SharedSupport/bin/subl"
-        items = [executable_path, "-n"] + files
-        subprocess.Popen(items, cwd=None if NT else self.path)
+        # Dispatch to the window opened by -n, independently of current focus.
+        items = [executable_path, '-n', '--command', 'dired_finish_open_in_new_window']
+        subprocess.Popen(items + files, cwd=None if NT else self.path)
+
+
+class dired_finish_open_in_new_window(WindowCommand):
+    def run(self):
+        settings = sublime.load_settings('dired.sublime-settings')
+        placement = settings.get('dired_open_on_jump', 'left')
+        if placement:
+            options = {'immediate': True, 'project': True}
+            if placement in ('left', 'right'):
+                options['other_group'] = placement
+            self.window.run_command('dired', options)
+
+        self.window.bring_to_front()
 
 
 class dired_toggle_auto_refresh(TextCommand):

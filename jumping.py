@@ -219,7 +219,7 @@ class dired_project_select(TextCommand):
         else:
             self.view.run_command("dired_open_in_new_window", {"project_folder": current_project})
 
-        sublime.set_timeout(self.view.close, 100)
+        self.view.close()
 
 
 class dired_project_edit_jump_point(TextCommand):
