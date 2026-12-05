@@ -68,8 +68,8 @@
   // false: don’t open any view
   "dired_open_on_jump": "left",
 
-  // true: keep the active window if empty when jumping
-  // false: the default, always open a new window when jumping
+  // For custom dired_jump bindings that pass {"new_window": "auto"}:
+  // reuse an empty window instead of opening a new one.
   "dired_smart_jump": false,
 
   // Enable Sublime's stock history feature ("jump_back/jump_forward") for

@@ -12,6 +12,8 @@ contexts:
         2: string.name.project.dired
         3: punctuation.definition.projects.chevron.symbol.dired
         4: string.name.project_path.dired
+    - match: '^(?:--|  \[[^\]]+\] .+)$'
+      scope: comment.line.help.dired
     - match: (\S(.+)?$)
       push:
         - meta_scope: header.dired

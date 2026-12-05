@@ -38,6 +38,15 @@ class FileBrowserKeybindingsTest(unittest.TestCase):
             self.assertEqual(matches[0]['args'], {'forward': forward})
             self.assertEqual(matches[0]['context'], self.binding_for('m')['context'])
 
+    def test_jump_list_enter_and_ctrl_enter_are_scoped_to_bookmark_rows(self):
+        bindings = {binding['keys'][0]: binding for binding in self.bindings
+                    if binding['command'] == 'dired_project_select'}
+        self.assertNotIn('args', bindings['enter'])
+        self.assertEqual(bindings['ctrl+enter']['args'], {'new_window': False})
+        self.assertEqual(bindings['ctrl+enter']['context'], bindings['enter']['context'])
+        self.assertEqual(bindings['enter']['context'][0]['operand'],
+                         'text.dired_jump_list dired.item.projects')
+
     def test_h_and_l_keep_explicit_directory_navigation(self):
         self.assertEqual(self.binding_for('h')['command'], 'dired_fold')
         self.assertEqual(self.binding_for('l')['command'], 'dired_expand')

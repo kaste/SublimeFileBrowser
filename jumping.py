@@ -1,11 +1,12 @@
 # coding: utf8
 import sublime
 from sublime import status_message, ok_cancel_dialog, load_settings, save_settings, Region
-from sublime_plugin import TextCommand
+from sublime_plugin import ListInputHandler, TextCommand, WindowCommand
 import os
 from os.path import isdir, basename
 
-from .common import DiredBaseCommand
+from .common import DiredBaseCommand, display_path
+from .dired_misc import open_in_new_window
 from .lib.utils import directory_key
 from .show import show
 
@@ -34,65 +35,124 @@ def jump_names():
     return {t: n for n, t in load_jump_points().items()}
 
 
-class dired_jump(TextCommand, DiredBaseCommand):
-    def run(self, edit, new_window=False):
-        jp = jump_points()
-        if not jp:
-            status_message("No jump points available. To create jump point for this directory use 'P'.")
-            return
-        self.new_window = new_window
-        self.jump_points = jp
-        self.display_jump_points = []
-        longest_name = max([len(n) for n in jump_names().values()])
-        for n, t in jp:
-            offset = ' ' * (longest_name - len(n) + 1)
-            path = self.display_path(t)
-            name = '%s%s%s' % (n, offset, path.rstrip(os.sep))
-            self.display_jump_points.append(name)
-        self.view.window().show_quick_panel(
-            self.display_jump_points,
-            self.on_pick_point,
-            sublime.MONOSPACE_FONT,
-            selected_index=self.initial_index() if not new_window else 0,
-        )
+class dired_jump(WindowCommand):
+    handler = None
 
-    def initial_index(self):
-        if not self.path:
+    def run(self, bookmark=None, new_window=False):
+        if bookmark is None:
+            self.window.run_command('show_overlay', {
+                'overlay': 'command_palette', 'command': 'dired_jump',
+                'args': {'new_window': new_window},
+            })
+            return
+
+        handler, self.handler = self.handler, None
+        target = load_jump_points().get(bookmark)
+        if not target:
+            return
+
+        if new_window == 'auto':  # Older custom key bindings.
+            smart = load_settings('dired.sublime-settings').get('dired_smart_jump', False)
+            new_window = not smart or bool(self.window.views())
+        jump_to(self.window, bookmark, target, new_window or bool(handler and handler.ctrl))
+
+    def input_description(self):
+        return 'Jump To Folder'
+
+    def input(self, args):
+        if 'bookmark' not in args:
+            self.handler = JumpPointInputHandler(self.window.active_view())
+            return self.handler
+        return None
+
+
+class JumpPointInputHandler(ListInputHandler):
+    def __init__(self, view):
+        self.view = view
+        self.ctrl = False
+
+    def name(self):
+        return 'bookmark'
+
+    def placeholder(self):
+        return ''
+
+    def list_items(self):
+        points = jump_points()
+        if not points:
+            hint = 'No jump points. Press P in a browser to add one.'
+            return [sublime.ListInputItem(hint, None)]
+
+        width = max(len(name) for name, _ in points)
+        items = [
+            sublime.ListInputItem(f'{name:<{width}}  {display_path(path)}', name)
+            for name, path in points
+        ]
+        return items, self.initial_index(points)
+
+    def initial_index(self, points):
+        path = self.view and self.view.settings().get('dired_path')
+        if not path:
             return 0
 
-        current = directory_key(self.path)
+        current = directory_key(path)
         origin = self.view.settings().get('dired_jump_origin')
-        targets = [directory_key(path) for _, path in self.jump_points]
+        targets = [directory_key(path) for _, path in points]
         if origin != current and origin in targets:
             return targets.index(origin)
         return next((i for i, target in enumerate(targets) if target != current), 0)
 
-    def on_pick_point(self, index):
-        if index == -1:
-            return
-        name, target = self.jump_points[index]
-        if isdir(target):
-            settings = load_settings('dired.sublime-settings')
-            smart_jump = settings.get('dired_smart_jump', False)
-            auto = self.new_window == 'auto'
-            if self.new_window is True or ((not smart_jump) and auto) or (smart_jump and auto and len(self.view.window().views()) > 0):
-                self.view.run_command("dired_open_in_new_window", {"project_folder": [target]})
-            else:
-                origin = self.path and directory_key(self.path)
-                show(self.view.window(), target, reuse_view=self.view, record_history=True)
-                if origin and origin != directory_key(target):
-                    self.view.settings().set('dired_jump_origin', origin)
-                status_message("Jumping to point '{0}' complete".format(name))
-        else:
-            # workaround ST3 bug https://github.com/SublimeText/Issues/issues/39
-            self.view.window().run_command('hide_overlay')
-            msg = "Can't jump to '{0} → {1}'.\n\nRemove that jump point?".format(name, target)
-            if ok_cancel_dialog(msg):
-                points = load_jump_points()
-                del points[name]
-                save_jump_points(points)
-                status_message("Jump point '{0}' was removed".format(name))
-                self.view.run_command('dired_refresh')
+    def preview(self, value):
+        return '[ctrl+enter] to open in a new window' if value else ''
+
+    def want_event(self):
+        return True
+
+    def validate(self, value, event=None):
+        return value is not None
+
+    def confirm(self, value, event=None):
+        self.ctrl = (event or {}).get('modifier_keys', {}).get('ctrl', False)
+
+
+def jump_to(window, name, target, new_window):
+    if not isdir(target):
+        msg = f"Can't jump to '{name} → {target}'.\n\nRemove that jump point?"
+        if ok_cancel_dialog(msg):
+            points = load_jump_points()
+            points.pop(name, None)
+            save_jump_points(points)
+            view = window.active_view()
+            if view and view.settings().get('dired_path'):
+                view.run_command('dired_refresh')
+        return False
+
+    if new_window:
+        open_in_new_window([target])
+    else:
+        browse_jump(window, target)
+    return True
+
+
+def browse_jump(window, target):
+    view = browser_for_jump(window, target)
+    origin = view and directory_key(view.settings().get('dired_path'))
+    browser = show(window, target, reuse_view=view, record_history=True)
+    if browser and origin and origin != directory_key(target):
+        browser.settings().set('dired_jump_origin', origin)
+
+
+def browser_for_jump(window, target):
+    view = window.active_view()
+    if view and view.settings().get('dired_path'):
+        return view
+
+    key = directory_key(target)
+    browsers = [v for v in window.views() if v.settings().get('dired_path')]
+    matching = next((v for v in browsers
+                     if directory_key(v.settings().get('dired_path')) == key), None)
+    return matching or next((v for v in browsers
+                             if not v.settings().get('dired_rename_mode')), None)
 
 
 class dired_edit_jump_point(TextCommand, DiredBaseCommand):
@@ -146,29 +206,32 @@ class dired_jump_list_render(TextCommand):
     def render(self):
         self.view_width = 79
         self.col_padding = 2
-        self.jump_points = [[n, t] for n, t in jump_points()]
-        self.names = [n for n, t in jump_points()]
+        self.jump_points = jump_points()
+        self.names = [name for name, _ in self.jump_points]
         content = "Jump to…\n" + "—" * self.view_width + "\n\n"
 
-        if len(self.names) > 0:
-            self.max_len_names = max([len(n) for n, _ in jump_points()])
-            self.view.settings().set('dired_project_count', len(self.names))
+        self.view.settings().set('dired_project_count', len(self.names))
+        if self.names:
+            self.max_len_names = max(map(len, self.names))
         else:
             content += "Jump list is empty!\n\nAdd a folder to your jump list by pressing P (shift + p)\nwhile you are browsing that folder in FileBrowser"
 
         for p in self.jump_points:
             content += '★ {0}→{1}\n'.format(self.display_name(p[0]), self.display_path(p[1]))
+        if self.names:
+            content += '\n' * 4 + (
+                '--\n\n'
+                '  [enter]      to open the path in a new window\n'
+                '  [ctrl+enter] to just open a Browser here\n'
+                '  [P]          to rename the short name')
         return content
 
     def display_name(self, name):
         return name + " " * (self.max_len_names - len(name) + self.col_padding)
 
     def display_path(self, folder):
-        display = folder.rstrip(os.sep)
-        home = os.path.expanduser("~")
+        display = display_path(folder)
         label_characters = self.view_width - 4 - (self.col_padding*2) - self.max_len_names
-        if folder.startswith(home):
-            display = folder.replace(home, "~", 1)
         if len(display) > label_characters:
             chars = int(label_characters/2)
             display = display[:chars] + "…" + display[-chars:]
@@ -197,10 +260,9 @@ class dired_project_next_line(TextCommand, DiredBaseCommand):
         assert forward in (True, False), 'forward must be set to True or False'
 
         count = self.view.settings().get('dired_project_count', 0)
-        files = Region(self.view.text_point(3, 0), self.view.text_point(count + 3 - 1, 0))
-
-        if files.empty():
+        if not count:
             return
+        files = Region(self.view.text_point(3, 0), self.view.text_point(count + 2, 0))
 
         pt = self.view.sel()[0].a
         line = self.next_line(forward, pt, files)
@@ -210,25 +272,22 @@ class dired_project_next_line(TextCommand, DiredBaseCommand):
 
 
 class dired_project_select(TextCommand):
-    def run(self, edit):
-        pt = self.view.sel()[0].a
-        row, col = self.view.rowcol(pt)
-        points = [[n, t] for n, t in jump_points()]
-        current_project = [points[row - 3][1]]
-        settings = load_settings('dired.sublime-settings')
-        smart_jump = settings.get('dired_smart_jump', False)
-        if smart_jump and len(self.view.window().views()) == 1:
-            show(self.view.window(), current_project[0], record_history=True)
-        else:
-            self.view.run_command("dired_open_in_new_window", {"project_folder": current_project})
-
-        sublime.set_timeout(self.view.close, 100)
+    def run(self, edit, new_window=True):
+        point = selected_jump_point(self.view)
+        if point and jump_to(self.view.window(), *point, new_window):
+            self.view.close()
+        elif point:
+            self.view.run_command('dired_jump_list', {'reuse': True})
 
 
 class dired_project_edit_jump_point(TextCommand):
     def run(self, edit):
-        pt = self.view.sel()[0].a
-        row, _ = self.view.rowcol(pt)
-        points = [[n, t] for n, t in jump_points()]
-        current_project = points[row - 3]
-        self.view.run_command("dired_edit_jump_point", {"item": current_project})
+        point = selected_jump_point(self.view)
+        if point:
+            self.view.run_command('dired_edit_jump_point', {'item': point})
+
+
+def selected_jump_point(view):
+    row, _ = view.rowcol(view.sel()[0].a)
+    points = jump_points()
+    return points[row - 3] if 0 <= row - 3 < len(points) else None

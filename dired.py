@@ -413,7 +413,7 @@ class dired_refresh(TextCommand, DiredBaseCommand):
         header = s.get('dired_header', False)
         name = jump_names().get(path or self.path)
         display_path = _format_path_for_display(path or self.path, s)
-        caption_base = "{0} → {1}".format(name, display_path) if name else display_path
+        caption_base = f"★ → {display_path}" if name else display_path
         extras = ''
         # If filters are active, show them in the header, e.g. [*.py] [foo]
         if header:
