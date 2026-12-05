@@ -28,6 +28,10 @@
   // Show full file stats (size, last modified date) by default
   "dired_show_stats": true,
 
+  // Visibility labels in the stats column: "text" (hidden, excluded),
+  // "short" (H, E), or "none" (describe the selected row in the status bar).
+  "dired_visibility_labels": "text",
+
   // Which path separator to display for directories in the view:
   // - "native": use os.sep for the current platform (default)
   // - "posix": always display "/" (useful for debugging)

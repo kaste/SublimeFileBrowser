@@ -11,6 +11,7 @@ from FileBrowser import common
 from FileBrowser.common import BROWSE_SYNTAX, COMPACT_SYNTAX, FilterSnapshot, ListingItem
 from FileBrowser.dired import COMPACT_TAGS, SEPARATOR, format_items, render_items
 from FileBrowser.show import retarget_dired_view
+from FileBrowser.status import update_visibility_status
 
 
 class PlatformVisibilityTest(TestCase):
@@ -35,16 +36,23 @@ class VisibilityLayoutTest(DeferrableViewTestCase):
     def test_stats_classify_only_the_generated_column(self):
         self.check_layout(True)
 
-    def check_layout(self, stats):
+    def test_stats_with_short_labels(self):
+        self.check_layout(True, 'short')
+
+    def test_stats_without_visible_labels(self):
+        self.check_layout(True, 'none')
+
+    def check_layout(self, stats, labels='text'):
         self.view.assign_syntax(BROWSE_SYNTAX if stats else COMPACT_SYNTAX)
         items = [
             ListingItem(name, name, directory, None, None, 1, False, '', hidden, excluded)
             for name in ['ending H', 'ending HE', 'literal' + SEPARATOR + '  HE',
+                         'literal' + SEPARATOR + ' hidden, excluded',
                          *(f'file.{tag}{tag}' for tag in COMPACT_TAGS.values())]
             for hidden, excluded in [(False, False), (True, False), (False, True), (True, True)]
             for directory in (False, True)
         ]
-        formatted, _ = format_items(items, stats, 3, '/')
+        formatted, _ = format_items(items, stats, 3, '/', labels)
         lines = render_items(formatted, 30, 3, stats)
         self.view.run_command('append', {'characters': '\n'.join(lines)})
         selectors = ('dired.fileattr.hidden', 'dired.excluded')
@@ -68,8 +76,15 @@ class VisibilityLayoutTest(DeferrableViewTestCase):
                                                              'punctuation.definition.directory.slash'))
                 if stats:
                     self.assertEqual(line.count(SEPARATOR), 1 + item.name.count(SEPARATOR))
+                    label = flags
+                    if labels == 'text':
+                        label = ', '.join(s for s, active in [('hidden', item.hidden),
+                                                              ('excluded', item.excluded)] if active)
+                    elif labels == 'none' and flags:
+                        label = COMPACT_TAGS[flags]
+                    size = 'DIR' if item.is_dir else ''
                     self.assertEqual(line.rpartition(SEPARATOR)[2].strip(),
-                                     ' '.join(s for s in ('DIR' if item.is_dir else '', flags) if s))
+                                     ' '.join(s for s in (size, label) if s))
                     self.assertTrue(self.view.match_selector(end - 1, 'string.name.' + kind + '.stats'))
                 else:
                     label = '\t' + ('▸ ' if item.is_dir else '≡ ') + item.name
@@ -79,6 +94,22 @@ class VisibilityLayoutTest(DeferrableViewTestCase):
                     self.assertEqual(line, label + (COMPACT_TAGS[flags] if tagged else ''))
                     if tagged:
                         self.assertFalse(self.view.match_selector(end - 1, 'string.name'))
+
+    def test_status_describes_only_the_current_row_with_labels_off(self):
+        self.view.assign_syntax(BROWSE_SYNTAX)
+        settings = self.view.settings()
+        settings.set('dired_path', os.sep)
+        settings.set('dired_show_stats', True)
+        settings.set('dired_visibility_labels', 'none')
+        lines = ['≡ file' + SEPARATOR + '1 ' + COMPACT_TAGS[flags]
+                 for flags in ('H', 'E', 'HE')]
+        lines.append('≡ ordinary' + SEPARATOR + '1')
+        self.view.run_command('append', {'characters': '\n'.join(lines)})
+        for row, expected in enumerate(('Hidden', 'Matches an exclude pattern',
+                                        'Hidden · Matches an exclude pattern', '')):
+            self.select(self.view.text_point(row, 2))
+            update_visibility_status(self.view)
+            self.assertEqual(self.view.get_status('__FileBrowser_visibility__'), expected)
 
     def test_expand_fold_and_filter_snapshot_preserve_parent_and_child_flags(self):
         with tempfile.TemporaryDirectory() as root:
@@ -205,7 +236,7 @@ class VisibilityLayoutTest(DeferrableViewTestCase):
                 line = self.view.substr(self.view.line(point))
                 self.assertTrue(line.startswith('▸ ' + folder.name + os.sep), repr(line))
                 self.assertNotIn('<empty>', line)
-                self.assertEqual(line[-1], 'E' if stats else COMPACT_TAGS['E'])
+                self.assertTrue(line.endswith(' excluded' if stats else COMPACT_TAGS['E']))
                 self.assertIn(str(folder) + os.sep, settings.get('dired_index'))
 
     def select(self, point):

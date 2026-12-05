@@ -363,9 +363,12 @@ says `<3 hidden>` instead of `<empty>`, and the listing itself ends with a line 
 hidden, like `__pycache__`, or go up from a folder that is hidden in its parent,
 FileBrowser turns <kbd>H</kbd> on for you.
 
-With stats on, the last column reads `H` for a platform-hidden item (a dot name on Unix,
-including macOS, the macOS hidden flag, or the Windows hidden attribute), `E` for an
-exclude-pattern match, or `HE` for both. Ordinary items have no flag. The hidden color
+With stats on, the last column reads `hidden` for a platform-hidden item (a dot name on Unix,
+including macOS, the macOS hidden flag, or the Windows hidden attribute), `excluded` for an
+exclude-pattern match, or `hidden, excluded` for both. Ordinary items have no label.
+Set `dired_visibility_labels` to `"short"` for `H`, `E`, and `HE`, or `"none"` to show
+the reason in the status bar instead when the cursor is on a flagged row. The default is
+`"text"`. The hidden color
 wins when both apply; only the name and stats change color, not the icon or directory slash.
 
 With stats off, a flagged row ends in a single invisible character. A literal filename

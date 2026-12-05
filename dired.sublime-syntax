@@ -9,9 +9,9 @@ variables:
   tag: ''
   # The last separator starts the generated stats, even for names containing ZWS.
   flags: '\x{200B}[^\x{200B}]* '
-  hidden: '{{flags}}H'
-  excluded: '{{flags}}E'
-  both: '{{flags}}HE'
+  hidden: '{{flags}}(?:H|hidden|\x{2061})'
+  excluded: '{{flags}}(?:E|excluded|\x{2062})'
+  both: '{{flags}}(?:HE|hidden, excluded|\x{2063})'
 contexts:
   main:
     - match: '(?={{entry}}.*{{both}}$)'

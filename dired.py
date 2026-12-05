@@ -24,6 +24,7 @@ from .jumping import jump_names
 ICON    = '𝌆'
 SEPARATOR = '\u200b'
 COMPACT_TAGS = {'H': '\u2061', 'E': '\u2062', 'HE': '\u2063', '': '\u2060'}
+VISIBILITY_LABELS = {'H': 'hidden', 'E': 'excluded', 'HE': 'hidden, excluded'}
 RESERVED_TAILS = tuple(COMPACT_TAGS.values())
 STATS_PADDING = 2
 MIN_NAME_COL_WIDTH = 10
@@ -371,6 +372,7 @@ class dired_refresh(TextCommand, DiredBaseCommand):
             show_stats,
             tab_size,
             dir_sep=display_path_separator(s),
+            visibility_labels=s.get('dired_visibility_labels', 'text'),
         )
         max_name_width = max((display_len for _, display_len, _, _ in rendered), default=0)
         max_size_width = max((len(size_part) for _, _, size_part, _ in rendered), default=0)
@@ -998,6 +1000,7 @@ class dired_expand(TextCommand, DiredBaseCommand):
             show_stats,
             tab_size,
             dir_sep=display_path_separator(settings),
+            visibility_labels=settings.get('dired_visibility_labels', 'text'),
         )
         max_name_width = max((display_len for _, display_len, _, _ in rendered), default=0)
         max_size_width = max((len(size_part) for _, _, size_part, _ in rendered), default=0)
@@ -1673,7 +1676,7 @@ def _format_path_for_display(path: str, settings) -> str:
     return path
 
 
-def format_items(items, show_stats, tab_size, dir_sep: str):
+def format_items(items, show_stats, tab_size, dir_sep: str, visibility_labels: str):
     rendered = []
     new_index = []
     for e in items:
@@ -1690,7 +1693,13 @@ def format_items(items, show_stats, tab_size, dir_sep: str):
         if show_stats:
             suffix = f'  {timestamp}' if timestamp else ''
             if flags:
-                suffix += f' {flags}'
+                if visibility_labels == 'none':
+                    label = COMPACT_TAGS[flags]
+                elif visibility_labels == 'short':
+                    label = flags
+                else:
+                    label = VISIBILITY_LABELS[flags]
+                suffix += f' {label}'
         else:
             suffix = COMPACT_TAGS[flags] if flags or e.name.endswith(RESERVED_TAILS) else ''
         rendered.append((base_line, display_len, size_part, suffix))
