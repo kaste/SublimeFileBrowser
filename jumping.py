@@ -206,18 +206,24 @@ class dired_jump_list_render(TextCommand):
     def render(self):
         self.view_width = 79
         self.col_padding = 2
-        self.jump_points = [[n, t] for n, t in jump_points()]
-        self.names = [n for n, t in jump_points()]
+        self.jump_points = jump_points()
+        self.names = [name for name, _ in self.jump_points]
         content = "Jump to…\n" + "—" * self.view_width + "\n\n"
 
-        if len(self.names) > 0:
-            self.max_len_names = max([len(n) for n, _ in jump_points()])
-            self.view.settings().set('dired_project_count', len(self.names))
+        self.view.settings().set('dired_project_count', len(self.names))
+        if self.names:
+            self.max_len_names = max(map(len, self.names))
         else:
             content += "Jump list is empty!\n\nAdd a folder to your jump list by pressing P (shift + p)\nwhile you are browsing that folder in FileBrowser"
 
         for p in self.jump_points:
             content += '★ {0}→{1}\n'.format(self.display_name(p[0]), self.display_path(p[1]))
+        if self.names:
+            content += '\n' * 4 + (
+                '--\n\n'
+                '  [enter]      to open the path in a new window\n'
+                '  [ctrl+enter] to just open a Browser here\n'
+                '  [P]          to rename the short name')
         return content
 
     def display_name(self, name):
@@ -254,10 +260,9 @@ class dired_project_next_line(TextCommand, DiredBaseCommand):
         assert forward in (True, False), 'forward must be set to True or False'
 
         count = self.view.settings().get('dired_project_count', 0)
-        files = Region(self.view.text_point(3, 0), self.view.text_point(count + 3 - 1, 0))
-
-        if files.empty():
+        if not count:
             return
+        files = Region(self.view.text_point(3, 0), self.view.text_point(count + 2, 0))
 
         pt = self.view.sel()[0].a
         line = self.next_line(forward, pt, files)
@@ -267,25 +272,22 @@ class dired_project_next_line(TextCommand, DiredBaseCommand):
 
 
 class dired_project_select(TextCommand):
-    def run(self, edit):
-        pt = self.view.sel()[0].a
-        row, col = self.view.rowcol(pt)
-        points = [[n, t] for n, t in jump_points()]
-        current_project = [points[row - 3][1]]
-        settings = load_settings('dired.sublime-settings')
-        smart_jump = settings.get('dired_smart_jump', False)
-        if smart_jump and len(self.view.window().views()) == 1:
-            show(self.view.window(), current_project[0], record_history=True)
-        else:
-            self.view.run_command("dired_open_in_new_window", {"project_folder": current_project})
-
-        self.view.close()
+    def run(self, edit, new_window=True):
+        point = selected_jump_point(self.view)
+        if point and jump_to(self.view.window(), *point, new_window):
+            self.view.close()
+        elif point:
+            self.view.run_command('dired_jump_list', {'reuse': True})
 
 
 class dired_project_edit_jump_point(TextCommand):
     def run(self, edit):
-        pt = self.view.sel()[0].a
-        row, _ = self.view.rowcol(pt)
-        points = [[n, t] for n, t in jump_points()]
-        current_project = points[row - 3]
-        self.view.run_command("dired_edit_jump_point", {"item": current_project})
+        point = selected_jump_point(self.view)
+        if point:
+            self.view.run_command('dired_edit_jump_point', {'item': point})
+
+
+def selected_jump_point(view):
+    row, _ = view.rowcol(view.sel()[0].a)
+    points = jump_points()
+    return points[row - 3] if 0 <= row - 3 < len(points) else None

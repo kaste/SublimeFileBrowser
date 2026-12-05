@@ -555,6 +555,14 @@
       ]
   },
   {
+    "keys": ["ctrl+enter"],
+    "command": "dired_project_select",
+    "args": { "new_window": false },
+    "context": [
+      { "key": "selector", "operator": "equal", "operand": "text.dired_jump_list dired.item.projects" }
+    ]
+  },
+  {
     "keys": ["P"],
     "command": "dired_project_edit_jump_point",
     "context": [

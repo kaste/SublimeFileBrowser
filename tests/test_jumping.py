@@ -77,6 +77,30 @@ class JumpPanelTest(DeferrableViewTestCase):
         self.assertEqual(browser.settings().get('dired_path'), self.points['C'])
         self.assertFalse(editor.settings().has('dired_path'))
 
+    def test_list_help_is_not_an_entry_and_ctrl_enter_browses_locally(self):
+        retarget_dired_view(self.browser, self.points['C'])
+        self.browser.run_command('dired_jump_list')
+        listing = self.window.active_view()
+        self.addCleanup(lambda: listing.close() if listing.is_valid() else None)
+        footer = listing.find('^--$', 0)
+        self.assertNotEqual(footer.a, -1)
+        row, _ = listing.rowcol(footer.a)
+        self.assertEqual(row, 10)  # row 5 + five newlines
+        for offset, text in enumerate((
+            '--',
+            '',
+            '  [enter]      to open the path in a new window',
+            '  [ctrl+enter] to just open a Browser here',
+            '  [P]          to rename the short name',
+        )):
+            pt = listing.text_point(row + offset, 0)
+            self.assertEqual(listing.substr(listing.line(pt)), text)
+            if text:
+                self.assertTrue(listing.match_selector(pt, 'comment - dired.item.projects'))
+        listing.run_command('dired_project_select', {'new_window': False})
+        self.assertEqual(self.window.active_view(), self.browser)
+        self.assertEqual(self.browser.settings().get('dired_path'), self.points['A'])
+
     def setUp(self):
         super().setUp()
         root = tempfile.TemporaryDirectory()
