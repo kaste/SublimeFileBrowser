@@ -28,6 +28,14 @@
   // Show full file stats (size, last modified date) by default
   "dired_show_stats": true,
 
+  // Use special colors for hidden and excluded items. Set to false to keep
+  // normal file, directory and stats colors. Visibility labels are independent.
+  "dired_highlight_hidden_and_excluded": true,
+
+  // Visibility labels in the stats column: "text" (hidden, excluded),
+  // "short" (H, E), or "none" (describe the selected row in the status bar).
+  "dired_visibility_labels": "text",
+
   // Which path separator to display for directories in the view:
   // - "native": use os.sep for the current platform (default)
   // - "posix": always display "/" (useful for debugging)
@@ -107,6 +115,8 @@
   //    `directory`,
   //    `file_stats`,
   //    `directory_stats`,
+  //    `hidden`,
+  //    `excluded`,
   //    `symbol`,
   //    `rename`,
   //    `renamed`,

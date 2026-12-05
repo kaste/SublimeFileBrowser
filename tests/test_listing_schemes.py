@@ -116,6 +116,65 @@ class ListingSchemeTest(DeferrableViewTestCase):
             self.assertEqual(fg('item.untracked.dired'), '#ffeecc')
             self.assertEqual(self.view.style_for_scope('dired.marked.directory'), directory_mark)
 
+    def test_visibility_styles_names_and_stats_but_not_icons_or_slashes(self):
+        # The directory rules use One Dark's existing selectors; files exercise
+        # package fallbacks with the same H-over-E precedence.
+        with tempfile.TemporaryDirectory(dir=Path(sublime.packages_path()) / 'User') as tmp:
+            directory = Path(tmp)
+            name = directory.name + '_visibility'
+            source = 'Packages/User/{0}/{1}.tmTheme'.format(directory.name, name)
+            rules = [{'settings': {'foreground': '#dddddd', 'background': '#222222'}}]
+            for flag, color in [('dired.fileattr.hidden', '#66bbff'),
+                                ('dired.excluded', '#68717d')]:
+                scopes = [flag + ' string.name.directory' + suffix
+                          for suffix in ('.dired', '.stats.dired')]
+                if flag == 'dired.excluded':
+                    scopes = [s + ' - dired.fileattr.hidden' for s in scopes]
+                rules.append({'scope': ', '.join(scopes), 'settings': {'foreground': color}})
+            (directory / (name + '.tmTheme')).write_bytes(plistlib.dumps({'settings': rules}))
+            yield lambda: source in sublime.find_resources(name + '.tmTheme')
+            overrides = {'hidden': '#abcdef', 'excluded': '#123456'}
+            content = self.render(source, overrides)
+            schemes.synchronize(directory / 'generated', {name + schemes.EXTENSION: content})
+
+            self.view.assign_syntax(schemes.BROWSE_SYNTAX)
+            text = '\n'.join(label + '  \u200b42' + suffix
+                             for label in ('▸ folder/', '≡ sample.py')
+                             for suffix in ('', ' H', ' E', ' HE'))
+            self.view.run_command('append', {'characters': text})
+
+            def color(row, col):
+                scope = self.view.scope_name(self.view.text_point(row, col))
+                return self.view.style_for_scope(scope)['foreground']
+
+            yield lambda: color(5, 2) == '#abcdef'
+            for row, expected in [(1, '#66bbff'), (2, '#68717d'), (3, '#66bbff'),
+                                  (5, '#abcdef'), (6, '#123456'), (7, '#abcdef')]:
+                with self.subTest(row=row):
+                    baseline = 0 if row < 4 else 4
+                    self.assertEqual(color(row, 2), expected)
+                    self.assertEqual(color(row, 15), expected)  # stats
+                    self.assertEqual(color(row, 0), color(baseline, 0))
+                    if row < 4:
+                        self.assertEqual(color(row, 8), color(0, 8))  # slash
+                    else:
+                        self.assertEqual(color(row, 9), expected)  # extension
+
+    def test_bundled_browse_scheme_styles_visibility(self):
+        source = 'Packages/FileBrowser/dired.hidden-tmTheme'
+        self.view.assign_syntax(schemes.COMPACT_SYNTAX)
+        self.view.settings().set('color_scheme', source)
+        self.view.run_command('append', {'characters': '≡ sample.py\u2063\n▸ folder/\u2062'})
+
+        def color(row, col):
+            scope = self.view.scope_name(self.view.text_point(row, col))
+            return self.view.style_for_scope(scope)['foreground']
+
+        self.assertEqual(color(0, 2), '#53718e')
+        self.assertEqual(color(0, 9), '#53718e')
+        self.assertEqual(color(1, 2), '#747d86')
+        self.assertNotEqual(color(1, 8), '#747d86')
+
     def test_scope_override_samples_each_scheme_before_deriving_mark_colors(self):
         for name in ('Celeste', 'Mariana'):
             source = name + schemes.EXTENSION
@@ -241,6 +300,28 @@ class SchemeFilesTest(unittest.TestCase):
             schemes._used.pop(0)
             schemes.prune_unused()
             self.assertEqual(len(list(root.iterdir())), 2)
+
+    def test_highlight_setting_rewrites_only_visibility_rules_in_cached_scheme(self):
+        filename = 'Mariana' + schemes.EXTENSION
+        settings = {'color_scheme': filename}
+        visibility = {'FileBrowser: hidden', 'FileBrowser: excluded'}
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(schemes.sublime, 'load_settings', return_value=settings), \
+                patch.object(schemes, 'output_directory', return_value=Path(tmp)), \
+                patch.multiple(schemes, _ready=set(), _used={}, _defaults=(),
+                               _overrides=None, _highlight_visibility=True):
+            def rules():
+                schemes.settings_changed()
+                content = (Path(tmp) / filename).read_text(encoding='utf-8')
+                return json.loads(content[len(schemes.HEADER):])['rules']
+
+            default = rules()
+            self.assertTrue(visibility.issubset({r['name'] for r in default}))
+            settings['dired_highlight_hidden_and_excluded'] = False
+            self.assertEqual(rules(), [r for r in default if r['name'] not in visibility])
+            del settings['dired_highlight_hidden_and_excluded']
+            self.assertEqual(rules(), default)
 
     def test_generated_extension_does_not_keep_an_uninstalled_scheme_alive(self):
         name = 'Sone (alt)' + schemes.EXTENSION

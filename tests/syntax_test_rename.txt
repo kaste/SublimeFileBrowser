@@ -1,0 +1,12 @@
+≡ SYNTAX TEST "Packages/FileBrowser/rename/dired.sublime-syntax"
+Root
+≡ <- header.dired
+————[RENAME MODE]————
+≡ ^^^^^^^^^^^^^ punctuation.definition.rename_mode.dired
+   ▾ cookies\
+≡  ^^^^^^^ string.name.directory.dired
+≡         ^ punctuation.definition.directory.slash.dired
+   ▸ hooks
+≡  ^^^^^ string.name.directory.dired
+   ≡ literal <empty>.txt⁣
+≡  ^^^^^^^^^^^^^^^^^^^^ string.name.file.dired - string.error.dired - string.name.file.extension.dired - dired.fileattr.hidden - dired.excluded

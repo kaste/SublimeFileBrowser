@@ -1,0 +1,32 @@
+≡ SYNTAX TEST "Packages/FileBrowser/dired.sublime-syntax"
+Root [git]
+≡ <- header.dired
+≡  ^^^^^ keyword.control.filtered.dired
+————————
+≡ <- punctuation.definition.separator.dired
+⠤
+≡ <- dired.item.parent_dir
+▾ .git\                     ​DIR HE
+≡                              ^^ dired.excluded dired.fileattr.hidden string.name.directory.stats.dired
+   ▾ fsmonitor-daemon\      ​DIR
+≡  ^^^^^^^^^^^^^^^^ dired.item.directory string.name.directory.dired - dired.fileattr.hidden - dired.excluded
+      ▾ cookies\  <empty>   ​DIR  20.06.2025 17:46
+≡   ^^ punctuation.definition.directory.symbol.dired
+≡     ^^^^^^^ string.name.directory.dired
+≡            ^ punctuation.definition.directory.slash.dired
+≡             ^^^^^^^^^ string.error.dired
+≡                          ^^^^^^^^^^^^^^^^^^^^^ string.name.directory.stats.dired
+   ▸ hooks\                 ​DIR E
+≡  ^^^^^ dired.excluded string.name.directory.dired - dired.fileattr.hidden
+≡                          ^^^^^ string.name.directory.stats.dired
+   ▾ void/	<empty>          ​DIR H
+≡  ^^^^ dired.fileattr.hidden string.name.directory.dired - dired.excluded
+≡      ^ punctuation.definition.directory.slash.dired
+≡        ^^^^^^^ string.error.dired
+      ≡ commit.txt          ​ 41  04.12.2026 19:51
+≡   ^^ punctuation.definition.file.symbol.dired
+≡     ^^^^^^ dired.item.file string.name.file.dired - dired.excluded - dired.fileattr.hidden
+≡           ^^^^ string.name.file.extension.dired
+≡                           ^^^^^^^^^^^^^^^^^^^^ string.name.file.stats.dired
+(4 files hidden - press H to show)
+≡      ^^^^^^ comment.hint.dired
