@@ -35,8 +35,7 @@
   },
   {
     "caption": "FileBrowser: Open Jump List Quick Panel",
-    "command": "dired_jump",
-    "args": { "new_window": "auto" }
+    "command": "dired_jump"
   },
   {
     "caption": "FileBrowser: Open Left Sidebar",

@@ -281,19 +281,21 @@ Add the following code in your user key bindings file:
 #### Adding Jump Points
 While in *Browse Mode*, you can press <kbd>P</kbd>(Shift + p) to add the current directory to your
 *Jump List*, we call it a *Jump Point*. It's like Bookmarks or Favorites in other file managers.
+To add several at once, edit `dired_jump_points` in your FileBrowser user settings: each key is a
+bookmark name and each value is an absolute folder path with its trailing directory separator.
 
 #### Viewing Jump List
 There are several ways to view your Jump list:
 
 ##### Jump List in a Quick Panel in Browse Mode
-While in *Browse Mode*, you can press <kbd>p</kbd> to view the *Jump List* in a Sublime quick panel.
+While in *Browse Mode*, press <kbd>p</kbd> to fuzzy-search your jump points.
 If you jump from one saved folder to another, the panel preselects the folder you left the next
 time you open it. Press <kbd>p</kbd> then <kbd>Enter</kbd> to jump back and forth.
 
 ![Jump List quick panel showing the FileBrowser and Packages jump points](assets/jump-list-quick-panel.png)
 
-**NOTE**: This command does NOT create a new window or project. it lets you jump quickly to a
-          particular location.
+Press <kbd>Enter</kbd> to browse the folder in the current window without changing the project.
+Press <kbd>Ctrl+Enter</kbd> to open the folder as a project in a new window.
 
 ##### Jump List in a Quick Panel from anywhere
 Bring up *Command Palette* and search for `FileBrowser: Open Jump List Quick Panel`.
@@ -302,21 +304,15 @@ If you want to save some key stokes you can add the following code in your user 
 ```json
 {
   "keys": ["f3"],
-  "command": "dired_jump",
-  "args": { "new_window": true }
+  "command": "dired_jump"
 }
 ```
 
 You can change `f3` in the above code to your custom keyboard shortcut.
 
-**NOTE**: This command creates a new window and open that directory in Sublime with a Browse Mode view.
-          The view opens as a left sidebar by default. To change it add `dired_open_on_jump` to your
-          user settings file (`Preferences` → `Package Settings` → `FileBrowser` → `Settings — User`).
-          Set it to `"right"` to open the view as sidebar on the right side of the window or
-          to `true` to fill all space. A value of `false` will prevent any view to open when jumping.  
-          To open the directory in the same window call the command with `false`.
-          To keep the current window if it is empty call the command with `"auto"`
-          and edit your user settings with `"dired_smart_jump": true`.
+The panel uses the same keys from an editor tab: <kbd>Enter</kbd> opens or reuses a FileBrowser
+view without replacing the editor. When opening a new window, `dired_open_on_jump` controls
+where its browser appears: `"left"` (default), `"right"`, `true` (full view), or `false` (none).
 
 ##### Jump List View
 Bring up *Command Palette* and search for `FileBrowser: Open Jump List`.

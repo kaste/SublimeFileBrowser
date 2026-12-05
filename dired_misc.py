@@ -226,16 +226,17 @@ class dired_open_in_new_window(TextCommand, DiredBaseCommand):
         if not files:
             return sublime.status_message('Nothing chosen')
 
-        self.open_in_subl(files)
+        open_in_new_window(files, cwd=self.path)
 
-    def open_in_subl(self, files):
-        executable_path = sublime.executable_path()
-        if OSX:
-            app_path = executable_path[:executable_path.rfind(".app/") + 5]
-            executable_path = app_path + "Contents/SharedSupport/bin/subl"
-        # Dispatch to the window opened by -n, independently of current focus.
-        items = [executable_path, '-n', '--command', 'dired_finish_open_in_new_window']
-        subprocess.Popen(items + files, cwd=None if NT else self.path)
+
+def open_in_new_window(files, cwd=None):
+    executable_path = sublime.executable_path()
+    if OSX:
+        app_path = executable_path[:executable_path.rfind(".app/") + 5]
+        executable_path = app_path + "Contents/SharedSupport/bin/subl"
+    # Dispatch to the window opened by -n, independently of current focus.
+    items = [executable_path, '-n', '--command', 'dired_finish_open_in_new_window']
+    subprocess.Popen(items + files, cwd=None if NT else cwd)
 
 
 class dired_finish_open_in_new_window(WindowCommand):

@@ -13,25 +13,69 @@ class JumpPanelTest(DeferrableViewTestCase):
     def test_enter_alternates_between_the_last_two_jump_points(self):
         retarget_dired_view(self.browser, self.points['B'])
         self.open_panel()
-        self.pick(2)  # B -> C, rather than the default A
+        self.pick('C')
 
         for name in ('B', 'C', 'B'):
-            index = self.open_panel()
-            self.pick(index)
+            self.pick(self.open_panel())
             self.assertEqual(self.browser.settings().get('dired_path'), self.points[name])
 
     def test_first_jump_skips_current_folder_and_cancel_preserves_return_point(self):
         retarget_dired_view(self.browser, self.points['A'])
-        self.assertEqual(self.open_panel(), 1)
-        self.pick(1)
+        self.assertEqual(self.open_panel(), 'B')
+        self.pick('B')
 
         self.points['Z'] = self.points.pop('A')
-        self.assertEqual(self.open_panel(), 2)
-        self.pick(-1)
-        self.assertEqual(self.open_panel(), 2)
+        self.assertEqual(self.open_panel(), 'Z')
+        self.command.handler.cancel()
+        self.assertEqual(self.open_panel(), 'Z')
 
         del self.points['Z']
-        self.assertEqual(self.open_panel(), 1)  # Only C differs from the current B.
+        self.assertEqual(self.open_panel(), 'C')
+
+    def test_picker_text_includes_the_path_and_starts_with_an_empty_prompt(self):
+        self.points['Work'] = self.points.pop('B')
+        handler = self.command.input({})
+        items, _ = handler.list_items()
+        self.assertEqual(self.command.input_description(), 'Jump To Folder')
+        self.assertEqual(handler.placeholder(), '')
+        self.assertEqual(items[0].text, 'A     ' + jumping.display_path(self.points['A']))
+        self.assertEqual(items[-1].text, 'Work  ' + jumping.display_path(self.points['Work']))
+        self.assertEqual(items[-1].value, 'Work')
+
+    def test_ctrl_enter_requests_a_new_window_without_retargeting(self):
+        retarget_dired_view(self.browser, self.points['A'])
+        self.open_panel()
+        self.assertEqual(self.command.handler.preview('B'),
+                         '[ctrl+enter] to open in a new window')
+        with mock.patch.object(jumping, 'open_in_new_window') as launch:
+            self.pick('B', ctrl=True)
+        launch.assert_called_once_with([self.points['B']])
+        self.assertEqual(self.browser.settings().get('dired_path'), self.points['A'])
+
+    def test_palette_enter_from_editor_reuses_a_browser_without_changing_project(self):
+        retarget_dired_view(self.browser, self.points['C'])
+        editor = self.window.new_file()
+        self.addCleanup(editor.close)
+        folders = self.window.folders()
+        self.window.run_command('dired_jump')
+        yield 100
+        self.window.run_command('select')
+        yield lambda: self.browser.settings().get('dired_path') == self.points['A']
+        self.assertEqual(self.window.active_view(), self.browser)
+        self.assertFalse(editor.settings().has('dired_path'))
+        self.assertEqual(self.window.folders(), folders)
+
+    def test_enter_from_editor_opens_a_browser_when_none_exists(self):
+        self.browser.close()
+        editor = self.window.new_file()
+        self.addCleanup(editor.close)
+        self.open_panel()
+        self.pick('C')
+        browser = self.window.active_view()
+        self.assertNotEqual(browser, editor)
+        self.addCleanup(browser.close)
+        self.assertEqual(browser.settings().get('dired_path'), self.points['C'])
+        self.assertFalse(editor.settings().has('dired_path'))
 
     def setUp(self):
         super().setUp()
@@ -44,19 +88,21 @@ class JumpPanelTest(DeferrableViewTestCase):
         points = mock.patch.object(jumping, 'load_jump_points', return_value=self.points)
         points.start()
         self.addCleanup(points.stop)
-        panel = mock.patch.object(sublime.Window, 'show_quick_panel')
-        self.panel = panel.start()
-        self.addCleanup(panel.stop)
+        # Newly opened browsers would otherwise launch VCS processes in the fixture.
+        vcs = mock.patch('FileBrowser.dired_misc.CallVCS')
+        vcs.start()
+        self.addCleanup(vcs.stop)
 
+        self.command = jumping.dired_jump(self.window)
         self.browser = create_dired_view(self.window)
-        self.addCleanup(self.browser.close)
+        self.addCleanup(lambda: self.browser.close() if self.browser.is_valid() else None)
         self.browser.settings().set('dired_autorefresh', False)
-        self.browser.settings().set('git_path', False)
-        self.browser.settings().set('hg_path', False)
 
     def open_panel(self):
-        self.browser.run_command('dired_jump')
-        return self.panel.call_args.kwargs['selected_index']
+        handler = self.command.input({})
+        items, index = handler.list_items()
+        return items[index].value
 
-    def pick(self, index):
-        self.panel.call_args.args[1](index)
+    def pick(self, name, ctrl=False):
+        self.command.handler.confirm(name, {'modifier_keys': {'ctrl': ctrl}})
+        self.command.run(bookmark=name)
