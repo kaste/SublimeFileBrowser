@@ -460,7 +460,7 @@
       "context": [
         { "key": "selector", "operator": "equal", "operand": "text.dired" },
         { "key": "setting.dired_rename_mode", "operand": true },
-        { "key": "preceding_text", "operator": "regex_contains", "operand": "[≡▸▾]\\s*$|^\\s*$|^⠤.*$"}
+        { "key": "preceding_text", "operator": "regex_contains", "operand": "^\\s*[≡▸▾] $|^\\s*$|^⠤.*$"}
       ]
   },
   {
@@ -477,7 +477,7 @@
       "context": [
         { "key": "selector", "operator": "equal", "operand": "text.dired" },
         { "key": "setting.dired_rename_mode", "operand": true },
-        { "key": "preceding_text", "operator": "regex_contains", "operand": "[≡▸▾]$|^\\s*$|^⠤.*$"}
+        { "key": "preceding_text", "operator": "regex_contains", "operand": "^\\s*[≡▸▾]$|^\\s*$|^⠤.*$"}
       ]
   },
   {

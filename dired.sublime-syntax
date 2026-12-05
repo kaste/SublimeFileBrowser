@@ -22,6 +22,9 @@ contexts:
         3: string.name.file.dired
         4: string.name.file.extension.dired
         5: string.name.file.stats.dired
+    - include: heading
+
+  heading:
     - match: '^⠤(\s*\[.+\]){0,1}$'
       scope: dired.item.parent_dir
       captures:

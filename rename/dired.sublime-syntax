@@ -1,0 +1,21 @@
+%YAML 1.2
+---
+name: dired (rename)
+hidden: true
+scope: text.dired.rename
+contexts:
+  main:
+    - match: '^([ \t]*)([▸▾] )(.*?)([/\x{005C}])?$'
+      scope: dired.item.directory
+      captures:
+        1: indent
+        2: punctuation.definition.directory.symbol.dired
+        3: string.name.directory.dired
+        4: punctuation.definition.directory.slash.dired
+    - match: '^([ \t]*)(≡ )(.*)$'
+      scope: dired.item.file
+      captures:
+        1: indent
+        2: punctuation.definition.file.symbol.dired
+        3: string.name.file.dired
+    - include: scope:text.dired#heading

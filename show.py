@@ -54,6 +54,13 @@ def retarget_dired_view(
     view.run_command('dired_refresh', {'goto': goto, 'reset_sels': reset_sels})
 
 
+def focus_rename_mode(window: sublime.Window, view: sublime.View) -> None:
+    """Leave a view in Rename mode as it is, and show it to the user."""
+    window.focus_view(view)
+    window.status_message(
+        'FileBrowser: Finish Rename first (enter: Apply changes, escape: Discard changes)')
+
+
 def show_hidden_if_nothing_else(view: sublime.View, path: str) -> None:
     """Turn on H when entering a folder whose entries are all hidden.
 
@@ -140,6 +147,8 @@ def show(
     if other_group:
         av = window.active_view()
         if av and 'dired' in av.scope_name(0):
+            if av.settings().get('dired_rename_mode'):
+                return focus_rename_mode(window, av)
             window.run_command('close_file')
             return None
 
@@ -147,6 +156,8 @@ def show(
         path += os.sep
 
     view = reuse_view or get_or_create_dired_view(window, ignore_existing, path, single_pane)
+    if view.settings().get('dired_rename_mode'):
+        return focus_rename_mode(window, view)
     target_root = resolve_project_root(window, path, preferred_root=project_root)
     old_path = view.settings().get('dired_path')
     if record_history and old_path and (

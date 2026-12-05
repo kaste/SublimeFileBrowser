@@ -3,21 +3,25 @@
 '''This module contains all commands for operations with files:
     create, delete, rename, copy, and move
 '''
+from __future__ import annotations
 
 import os
+import re
 import shutil
-import tempfile
 import itertools
 import threading
+from collections import defaultdict
 from os.path import basename, dirname, isdir, isfile, exists, join
 
 import sublime
 from sublime import Region
-from sublime_plugin import TextCommand
+from sublime_plugin import EventListener, TextCommand
 
 from .common import (
-    DiredBaseCommand, relative_path, emit_event,
-    NT, PARENT_SYM, MARK_OPTIONS)
+    DiredBaseCommand, display_path_separator, relative_path, emit_event,
+    NT, PARENT_SYM, RENAME_SYNTAX)
+from .lib.rename import (
+    RenameMove, no_replace_rename_available, plan_renames, rename_no_replace)
 from . import prompt
 from .busy_spinner import busy_indicator
 
@@ -142,186 +146,391 @@ class dired_delete(TextCommand, DiredBaseCommand):
 
 
 class dired_rename(TextCommand, DiredBaseCommand):
+    def run_(self, edit_token, args):
+        super().run_(edit_token, args)
+        # The entry rewrite only reaches undo history when its edit finishes.
+        if self.view.settings().get('dired_rename_mode'):
+            self.view.clear_undo_stack()
+
     def run(self, edit):
         if not self.filecount():
             return sublime.status_message('Directory seems empty, nothing could be renamed')
+        if not no_replace_rename_available():
+            # Say so now, not after the user has typed the new names.
+            return sublime.error_message(
+                'FileBrowser Rename needs a rename that never replaces an entry, '
+                'and this system offers none. Use another file manager.')
 
-        emit_event('ignore_view', self.view.id())
-        # Store the original filenames so we can compare later.
-        path = self.path
-        self.view.settings().set(
-            'rename',
-            [
-                f
-                for f in self.get_all_relative('' if path == 'ThisPC\\' else path)
-                if f and f != PARENT_SYM
-            ]
-        )
-        self.view.settings().set('dired_rename_mode', True)
-        self.view.set_read_only(False)
+        root = self.get_path()
+        view = self.view
+        selections = [(view.rowcol(r.a), view.rowcol(r.b)) for r in view.sel()]
+        index = self.get_all()
+        lines = view.substr(Region(0, view.size())).split('\n')
+        if len(index) != len(lines):
+            return sublime.error_message('Listing lines do not match the index')
 
+        # A backslash is legal filename text on POSIX, not an editable separator.
+        dir_sep = display_path_separator(view.settings()) if NT else os.sep
+        entries = []
+        name_points = []  # (row, column) where each entry's name starts
+        for row, entry in enumerate(index):
+            if not entry or entry == PARENT_SYM:
+                continue
+            entries.append(entry)
+            line = view.line(view.text_point(row, 0))
+            prefix = view.substr(Region(line.a, self._get_name_point(line)))
+            name_points.append((row, len(prefix)))
+            lines[row] = prefix + listed_name(entry)
+            if entry.endswith(os.sep):
+                lines[row] += dir_sep
+
+        emit_event('ignore_view', view.id())
+        # The edits only make sense against this listing; see `read_edits`.
+        view.settings().set('rename', {'root': root, 'entries': entries})
+        view.settings().set('dired_rename_mode', True)
+        view.set_read_only(False)
+        view.assign_syntax(RENAME_SYNTAX)
+        view.replace(edit, Region(0, view.size()), '\n'.join(lines))
         self.set_ui_in_rename_mode(edit)
+        # Rows can move with their text, e.g. by swapping lines. A region
+        # per name keeps track of which entry a row shows.
+        for key, (row, column) in enumerate(name_points):
+            start = view.text_point(row, column)
+            view.add_regions(entry_key(key), [Region(start, view.line(start).b)],
+                             flags=sublime.HIDDEN)
+        view.sel().clear()
+        for start, end in selections:
+            # Browse rows are longer: a column in their stats may not exist here.
+            view.sel().add(Region(view.text_point(*start, clamp_column=True),
+                                  view.text_point(*end, clamp_column=True)))
+        protect_rename_layout(view)
 
         self.view.set_status(
             "__FileBrowser__",
             "[enter: Apply changes, escape: Discard changes]"
             + (
                 ' ¡¡¡DO NOT RENAME DISKS!!! you can rename their children though'
-                if path == 'ThisPC\\' else ''
+                if not root else ''
             )
         )
-
-        # Mark the original filename lines so we can make sure they are in the same place.
-        r = self.fileregion()
-        self.view.add_regions('rename', [r], '', '', MARK_OPTIONS)
 
 
 class dired_rename_cancel(TextCommand, DiredBaseCommand):
     """Cancel rename mode"""
     def run(self, edit):
-        emit_event('watch_view', self.view.id())
-        self.view.settings().erase('rename')
-        self.view.settings().set('dired_rename_mode', False)
-        self.view.erase_regions('rename')
+        leave_rename_mode(self.view)
         self.view.run_command('dired_refresh')
 
 
 class dired_rename_commit(TextCommand, DiredBaseCommand):
     def run(self, edit):
         if not self.view.settings().has('rename'):
-            # Shouldn't happen, but we want to cleanup when things go wrong.
-            self.view.run_command('dired_refresh')
+            self.view.run_command('dired_rename_cancel')
             return
 
-        before = self.view.settings().get('rename')
-        # We marked the set of files with a region.  Make sure the region still has the same
-        # number of files.
-        after  = self.get_after()
+        root = self.get_path()
+        try:
+            before, after, expanded = self.read_edits()
+        except EditRefused as error:
+            return sublime.error_message(str(error))
 
-        if len(after) != len(before):
-            return sublime.error_message('You cannot add or remove lines')
+        try:
+            moves = plan_renames(root, before, after)
+        except (ValueError, OSError) as error:
+            return sublime.error_message(f'FileBrowser Rename: {error}')
 
-        if len(set(after)) != len(after):
-            return self.report_conflicts(before, after)
+        done, error = apply_moves(moves)
+        if error and not done:
+            return sublime.error_message(error)  # Keep the edits to correct.
+        if error:
+            sublime.error_message(
+                f'{error}\n\nStopped after {done} completed moves. '
+                'Review the console for their paths before continuing.')
+            expanded = []
 
-        self.apply_renames(before, after)
+        if not moves:
+            sublime.status_message('Exit rename mode, no changes')
+        leave_rename_mode(self.view)
+        to_expand = [join(root, directory) + os.sep for directory in expanded]
+        self.view.run_command('dired_rescan', {'to_expand': to_expand})
 
-        self.view.erase_regions('rename')
-        self.view.settings().erase('rename')
-        self.view.settings().set('dired_rename_mode', False)
-        emit_event('watch_view', self.view.id())
-        self.view.run_command('dired_rescan', {'to_expand': self.re_expand_new_names()})
+    def read_edits(self) -> tuple[list[str], list[str], list[str]]:
+        """Return the relative paths before and after the edits.
 
-    def get_after(self):
-        '''Return list of all filenames in the view'''
+        The third list holds the final relative paths of expanded directories.
+        """
+        snapshot = self.view.settings().get('rename')
         self.load_index()
-        path = self.path
-        lines = self._get_lines(self.view.get_regions('rename'), self.fileregion())
-        return [self._new_name(line, path=path) for line in lines]
+        root = self.get_path()
+        entries = [entry for entry in self.index if entry and entry != PARENT_SYM]
+        if snapshot != {'root': root, 'entries': entries}:
+            raise EditRefused(
+                'The listing changed during Rename mode.\n\n'
+                'Press Escape to discard the edits and start again.')
 
-    def _new_name(self, line, path=None, full=False):
-        '''Return new name for line
-        full
-            if True return full path, otherwise relative to path variable
-        path
-            root, returning value is relative to it
-        '''
-        if full:
-            parent = dirname(self.get_fullpath_for(line).rstrip(os.sep))
-        else:
-            parent = dirname(self.get_parent(line, path).rstrip(os.sep))
-        new_name = self.view.substr(Region(self._get_name_point(line), line.b))
-        if os.sep in new_name:  # ignore trailing errors, e.g. <empty>
-            new_name = new_name.split(os.sep)[0] + os.sep
-        SEPARATOR = '\u200b'
-        if SEPARATOR in new_name:
-            new_name = new_name.split(SEPARATOR)[0].rstrip()
-        return join(parent, new_name)
+        before = [entry[len(root):] for entry in entries]
+        if self.view.rowcol(self.view.size())[0] + 1 != len(self.index):
+            raise EditRefused('You cannot add or remove lines')
+        rows = self.entry_rows(len(entries))
 
-    def report_conflicts(self, before, after):
-        '''
-        before  list of all filenames before enter rename mode
-        after   list of all filenames upon commit rename
+        after = []
+        expanded = {}  # Original relative directory -> final expanded directory.
+        for entry, old, row in zip(entries, before, rows):
+            name, is_expanded = self.edited_name(row, entry)
+            old = old.rstrip(os.sep)
+            drive_root = not basename(old)
+            new = name if drive_root else join(dirname(old), name)
+            if entry.endswith(os.sep):
+                new += os.sep
+            if is_expanded:
+                # Parents precede children in the index. Disk operations
+                # still need the old parent until its children are renamed.
+                parent = dirname(old)
+                expanded[old] = join(expanded.get(parent, parent), name)
+            after.append(new)
 
-        Warn about conflicts and print original (before) and conflicting (after) names for
-        each item which cause conflict.
-        '''
-        sublime.error_message('There are duplicate filenames (see details in console)')
-        self.view.window().run_command("show_panel", {"panel": "console"})
-        print(
-            *(
-                '\n   Original name: {0}\nConflicting name: {1}'.format(b, a)
-                for (b, a) in zip(before, after) if b != a and a in before
-            ),
-            sep='\n',
-            end='\n\n'
-        )
-        print('You can either resolve conflicts and apply changes or cancel renaming.\n')
+        return before, after, list(expanded.values())
 
-    def apply_renames(self, before, after):
-        '''args are the same as in self.report_conflicts
-        If before and after differ, try to do actual rename for each pair
-        Take into account directory symlinks on Unix-like OSes (they cannot be just renamed)
-        In case of error, show message and exit skipping remain pairs
-        '''
-        # reverse order to allow renaming child and parent at the same time (tree view)
-        diffs = list(reversed([(b, a) for (b, a) in zip(before, after) if b != a]))
-        if not diffs:
-            return sublime.status_message('Exit rename mode, no changes')
+    def entry_rows(self, count: int) -> list[int]:
+        """Return the row of each entry, in listing order, found by its region.
 
-        path = self.path
-        existing = set(before)
-        window = self.view.window()
+        Rows may be reordered within a folder, not moved to another one.
+        """
+        rows = []
+        for key in range(count):
+            regions = self.view.get_regions(entry_key(key))
+            if not regions:
+                raise EditRefused(
+                    'Lost track of the edited rows.\n\n'
+                    'Press Escape to discard the edits and start again.')
+            rows.append(self.view.rowcol(regions[0].a)[0])
+        if len(set(rows)) != len(rows):
+            raise EditRefused('You cannot add or remove lines')
 
-        while diffs:
-            b, a = diffs.pop(0)
+        indents = [self.indent(row) for row in rows]
+        listed = range(count)
+        shown = sorted(listed, key=rows.__getitem__)
+        if tree_parents(listed, indents) != tree_parents(shown, indents):
+            raise EditRefused('You cannot move an entry to another folder')
+        return rows
 
-            if a in existing:
-                # There is already a file with this name.  Give it a temporary name (in
-                # case of cycles like "x->z and z->x") and put it back on the list.
-                tmp = tempfile.NamedTemporaryFile(delete=False, dir=path).name
-                os.unlink(tmp)
-                diffs.append((tmp, a))
-                a = tmp
+    def indent(self, row: int) -> int:
+        text = self.view.substr(self.view.line(self.view.text_point(row, 0)))
+        return len(text) - len(text.lstrip(' \t'))
 
-            print('FileBrowser rename: {0} → {1}'.format(b, a))
-            orig = join(path, b)
-            if orig[-1] == '/' and os.path.islink(orig[:-1]):
-                # last slash shall be omitted; file has no last slash,
-                # thus it False and symlink to file shall be os.rename'd
-                dest = os.readlink(orig[:-1])
-                os.unlink(orig[:-1])
-                os.symlink(dest, join(path, a)[:-1])
-            else:
-                try:
-                    os.rename(orig, join(path, a))
-                except OSError:
-                    msg = (
-                        'FileBrowser:\n\nError is occurred during renaming.\n'
-                        'Please, fix it and apply changes or cancel renaming.\n\n'
-                        '\t {0} → {1}\n\n'
-                        'Don’t rename\n'
-                        '  • non-existed file (cancel renaming to refresh)\n'
-                        '  • file if you’re not owner'
-                        '  • disk letter on Windows\n'.format(b, a)
-                    )
-                    sublime.error_message(msg)
-                    return
-            retarget(orig, join(path, a), window)
-            existing.remove(b)
-            existing.add(a)
+    def edited_name(self, row: int, entry: str) -> tuple[str, bool]:
+        """Return the name typed for `entry` and whether it is expanded."""
+        point = self.view.text_point(row, 0)
+        line = self.view.line(point)
+        kind = 'directory' if entry.endswith(os.sep) else 'file'
+        if not self.view.match_selector(point, 'dired.item.' + kind):
+            raise EditRefused('Keep the entry icon before the name')
 
-    def re_expand_new_names(self):
-        '''Make sure that expanded directories will keep state if were renamed'''
-        expanded = [self.view.line(r) for r in self.view.find_all(r'^\s*▾')]
-        return [self._new_name(line, full=True) for line in expanded]
+        start = self._get_name_point(line)
+        name = self.view.substr(Region(start, line.b))
+        if kind == 'directory' and name.endswith(('/', os.sep)):
+            name = name[:-1]
+
+        if name_problem(entry, name):
+            raise EditRefused('You cannot rename a disk' if is_drive(entry)
+                              else 'Enter a single file or directory name')
+
+        return name, kind == 'directory' and self.view.substr(start - 2) == '▾'
 
 
-def retarget(a, b, window=None):
-    for w in [window] if window else sublime.windows():
-        if view := w.find_open_file(a):
-            view.retarget(b)
-            return
+class EditRefused(Exception):
+    """The Rename buffer cannot be read as a set of new names."""
+
+
+def leave_rename_mode(view: sublime.View) -> None:
+    settings = view.settings()
+    for key in range(len((settings.get('rename') or {}).get('entries', []))):
+        view.erase_regions(entry_key(key))
+    view.erase_regions(CHANGED_NAMES)
+    view.erase_regions(REFUSED_ROWS)
+    settings.erase('rename')
+    settings.set('dired_rename_mode', False)
+    emit_event('watch_view', view.id())
+
+
+def entry_key(key: int) -> str:
+    return f'dired_rename_{key}'
+
+
+def listed_name(entry: str) -> str:
+    stem = entry.rstrip(os.sep)
+    return basename(stem) or stem  # A drive keeps its full name, e.g. C:
+
+
+def is_drive(entry: str) -> bool:
+    return not basename(entry.rstrip(os.sep))
+
+
+def name_problem(entry: str, name: str) -> str:
+    """Say why `name` cannot replace the name of `entry`, if it cannot."""
+    if is_drive(entry):
+        return '' if name == entry.rstrip(os.sep) else 'a disk keeps its name'
+    if not name:
+        return 'empty name'
+    if name in ('.', '..') or '\0' in name or basename(name) != name:
+        return 'not a single name'
+    return ''
+
+
+def tree_parents(order, indents) -> dict[int, int | None]:
+    """Map each entry to the one it is nested under when shown in `order`."""
+    parents = {}
+    stack: list[int] = []
+    for key in order:
+        while stack and indents[stack[-1]] >= indents[key]:
+            stack.pop()
+        parents[key] = stack[-1] if stack else None
+        stack.append(key)
+    return parents
+
+
+def apply_moves(moves: list[RenameMove]) -> tuple[int, str]:
+    """Run `moves` in order. Return how many completed and why it stopped."""
+    for count, (source, target, editor_parent) in enumerate(moves):
+        try:
+            rename_no_replace(source, target)
+        except OSError as error:
+            return count, f'Could not rename {source} → {target}:\n{error}'
+        print(f'FileBrowser rename: {source} → {target}')
+        retarget(join(editor_parent, basename(source)),
+                 join(editor_parent, basename(target)))
+    return len(moves), ''
+
+
+def retarget(a: str, b: str) -> None:
+    """Point every open buffer at or below path `a` to the same place in `b`."""
+    a, b = a.rstrip(os.sep), b.rstrip(os.sep)
+    old = os.path.normcase(a)
+    for window in sublime.windows():
+        for view in window.views(include_transient=True):
+            name = view.file_name()
+            if not name:
+                continue
+            key = os.path.normcase(name)
+            if key == old or key.startswith(old + os.sep):
+                view.retarget(b + name[len(a):])
+
+
+class DiredRenameLayout(EventListener):
+    def on_selection_modified(self, view):
+        if view.settings().get('dired_rename_mode'):
+            protect_rename_layout(view)
+
+    def on_modified(self, view):
+        if view.settings().get('dired_rename_mode'):
+            mark_edits(view)
+
+
+def mark_edits(view: sublime.View) -> None:
+    """Outline each edited name, and annotate each row commit would refuse."""
+    entries = (view.settings().get('rename') or {}).get('entries', [])
+    names = shown_names(view, entries)
+    changed = [
+        name
+        for key, (name, typed) in names.items()
+        if typed != listed_name(entries[key])
+    ]
+    # An emptied name is drawn as a bar.
+    view.add_regions(CHANGED_NAMES, changed, scope='dired.renamed',
+                     flags=sublime.DRAW_NO_FILL | sublime.DRAW_EMPTY)
+
+    # A blank annotation draws just a bar at the right edge; the reasons
+    # stay unsaid for now.
+    refused = refused_rows(view, entries, names)
+    style = view.style_for_scope('dired.renamed')
+    view.add_regions(
+        REFUSED_ROWS, [name for name, _ in refused], scope='dired.renamed',
+        flags=sublime.DRAW_NO_FILL | sublime.DRAW_NO_OUTLINE,
+        annotations=['&nbsp;'] * len(refused),
+        annotation_color=style.get('background') or style['foreground'])
+
+
+CHANGED_NAMES = 'dired_rename_changed_names'
+REFUSED_ROWS = 'dired_rename_refused_rows'
+
+
+def shown_names(view: sublime.View, entries: list[str]) -> dict[int, tuple[Region, str]]:
+    """Map each entry key to its name region and the name typed there.
+
+    Leaves out entries whose row commit cannot find or read; it says so.
+    """
+    names = {}
+    for key, entry in enumerate(entries):
+        anchor = view.get_regions(entry_key(key))
+        if not anchor:
+            continue
+        line = view.line(anchor[0].a)
+        prefix = RENAME_ROW_PREFIX.match(view.substr(line))
+        if not prefix:
+            continue
+
+        name = Region(line.a + prefix.end(), line.b)
+        typed = view.substr(name)
+        if entry.endswith(os.sep) and typed.endswith(('/', os.sep)):
+            typed = typed[:-1]
+        names[key] = name, typed
+    return names
+
+
+def refused_rows(
+    view: sublime.View, entries: list[str], names: dict[int, tuple[Region, str]]
+) -> list[tuple[Region, str]]:
+    """Return the name of each row commit would refuse, with the reason."""
+    reasons = {
+        key: problem
+        for key, (_, typed) in names.items()
+        if (problem := name_problem(entries[key], typed))
+    }
+
+    def refuse(keys, reason):
+        for key in keys:
+            reasons.setdefault(key, reason)
+
+    # A cut row's anchor collapses into the row that follows.
+    by_row = defaultdict(list)
+    for key, (name, _) in names.items():
+        by_row[name.a].append(key)
+    refuse((key for keys in by_row.values() if len(keys) > 1 for key in keys),
+           'a row was cut here')
+
+    by_name = defaultdict(list)
+    for key, (_, typed) in names.items():
+        parent = dirname(entries[key].rstrip(os.sep))
+        by_name[parent, os.path.normcase(typed)].append(key)
+    refuse((key for keys in by_name.values() if len(keys) > 1 for key in keys),
+           'duplicate name')
+
+    indents = {key: name.a - view.line(name.a).a - 2 for key, (name, _) in names.items()}
+    listed = tree_parents(sorted(names), indents)
+    shown = tree_parents(sorted(names, key=lambda key: names[key][0].a), indents)
+    refuse((key for key in names if listed[key] != shown[key]),
+           'moved to another folder')
+
+    # Rows sharing a line show one reason; annotations follow region order.
+    rows = {names[key][0].a: (names[key][0], reason) for key, reason in reasons.items()}
+    return [rows[point] for point in sorted(rows)]
+
+
+def protect_rename_layout(view: sublime.View) -> None:
+    """Allow edits only when every selection lies within a single name.
+
+    Headings, indents and icons stay as they are; so do line breaks.
+    """
+    view.set_read_only(not all(within_name(view, region) for region in view.sel()))
+
+
+def within_name(view: sublime.View, region: Region) -> bool:
+    line = view.line(region.begin())
+    prefix = RENAME_ROW_PREFIX.match(view.substr(line))
+    return bool(prefix) and line.a + prefix.end() <= region.begin() <= region.end() <= line.b
+
+
+RENAME_ROW_PREFIX = re.compile(r'[ \t]*[▸▾≡] ')
 
 
 class dired_copy_files(TextCommand, DiredBaseCommand):

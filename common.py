@@ -50,6 +50,9 @@ if NT:
     import ctypes
 
 
+BROWSE_SYNTAX = 'Packages/FileBrowser/dired.sublime-syntax'
+RENAME_SYNTAX = 'Packages/FileBrowser/rename/dired.sublime-syntax'
+
 MARK_OPTIONS = sublime.DRAW_NO_OUTLINE
 RE_FILE = re.compile(r'^(\s*)([^\\//].*)$')
 PARENT_SYM = "⠤"
@@ -90,12 +93,7 @@ def set_proper_scheme(view):
     '''
     # Since we cannot create file with syntax, there is moment when view has no settings,
     # but it is activated, so some plugins (e.g. Color Highlighter) set wrong color scheme
-    if view.settings().get('dired_rename_mode', False):
-        dired_settings = sublime.load_settings('dired-rename-mode.sublime-settings')
-    else:
-        dired_settings = sublime.load_settings('dired.sublime-settings')
-
-    color_scheme = dired_settings.get('color_scheme')
+    color_scheme = sublime.load_settings('dired.sublime-settings').get('color_scheme')
     if view.settings().get('color_scheme') == color_scheme:
         return
 
@@ -174,6 +172,15 @@ def get_group(groups, nag):
     else:
         group = nag - 1
     return group
+
+
+def display_path_separator(settings) -> str:
+    value = (settings.get('dired_display_path_separator') or 'native').lower()
+    if value in ('posix', 'unix', '/'):
+        return '/'
+    if value in ('windows', 'nt', '\\'):
+        return '\\'
+    return os.sep
 
 
 def relative_path(rpath):

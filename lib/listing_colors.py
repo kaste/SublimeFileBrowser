@@ -52,7 +52,8 @@ def listing_rules(palette, gutter, layers, punctuation_base='text punctuation', 
     symbols = map(punctuation, ('directory.symbol', 'file.symbol', 'directory.slash'))
     symbol_ink = folder if light else mix(blue, palette['purplish'], 45)
     symbol = rule('symbol', ', '.join(symbols), symbol_ink)
-    rule('rename', punctuation('rename_mode'), palette['redish'])
+    rename = rule('rename', punctuation('rename_mode'), palette['redish'])
+    region('renamed', 'dired.renamed', rename, rename)
     hint = fallback('text comment', 'text.dired comment.hint.dired')
     rule('hint', hint, mix(ink, paper, 50), font_style='italic')
 
