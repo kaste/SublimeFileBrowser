@@ -263,6 +263,45 @@ class ListingSchemeTest(DeferrableViewTestCase):
             self.assertEqual(marked['background'], '#ffffff')
             self.assertNotEqual(style('text.plain')['foreground'], '#427351')
 
+    def test_edited_name_marker_follows_the_authored_rename_label_unless_styled(self):
+        with tempfile.TemporaryDirectory(dir=Path(sublime.packages_path()) / 'User') as tmp:
+            directory = Path(tmp)
+            filename = directory.name + schemes.EXTENSION
+            source = 'Packages/User/{}/{}'.format(directory.name, filename)
+            base = directory / filename
+            scheme = {
+                'globals': {'foreground': '#ffffff', 'background': '#000000'},
+                'rules': [{
+                    'scope': 'text.dired.rename header.dired punctuation.definition.rename_mode',
+                    'foreground': '#f08123',
+                }],
+            }
+            base.write_text(json.dumps(scheme))
+            yield lambda: source in sublime.find_resources(filename)
+            self.view.assign_syntax(schemes.RENAME_SYNTAX)
+            self.view.run_command('append', {'characters': 'Root\n——[RENAME MODE]——\n'})
+            label = self.view.scope_name(self.view.find('RENAME MODE', 0).a)
+            style = self.view.style_for_scope
+
+            def install(overrides):
+                contents = self.render(source, overrides)
+                schemes.synchronize(directory / 'generated', {filename: contents})
+
+            install({'rename': '#123456'})
+            yield lambda: style('dired.renamed').get('background') == '#f08123'
+            self.assertEqual(style('dired.renamed')['foreground'], style(label)['foreground'])
+
+            install({'rename': None, 'renamed': {'background': '#abcd01'}})
+            yield lambda: style('dired.renamed')['background'] == '#abcd01'
+            self.assertEqual(style('dired.renamed')['foreground'], style(label)['foreground'])
+
+            scheme['rules'].append({'scope': 'dired.renamed', 'foreground': '#fab321'})
+            base.write_text(json.dumps(scheme))
+            yield lambda: style('dired.renamed')['foreground'] == '#fab321'
+            install({'renamed': {'background': '#abcd01'}})
+            yield lambda: 'background' not in style('dired.renamed')
+            self.assertEqual(style('dired.renamed')['foreground'], '#fab321')
+
     def test_omitted_name_foregrounds_derive_marks_cut_and_stats_from_string(self):
         with tempfile.TemporaryDirectory(dir=Path(sublime.packages_path()) / 'User') as tmp:
             directory = Path(tmp)
