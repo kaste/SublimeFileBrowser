@@ -48,7 +48,12 @@ class ListingRulesTest(unittest.TestCase):
         overrides = {'file': {'foreground': None}, 'directory': None,
                      'symbol': None, 'rename': None}
         ink, paper = PALETTE['foreground'], PALETTE['background']
-        rules = listing_rules(PALETTE, {}, [overrides], name_inks={'directory': '#acf'})
+
+        def displayed(scope, selector, style):
+            self.assertNotIn('foreground', style)
+            return {'foreground': '#acf'} if 'string.name.directory' in scope else {}
+
+        rules = listing_rules(PALETTE, {}, [overrides], displayed_style=displayed)
 
         def style(scope):
             rule, = (r for r in rules if sublime.score_selector(scope, r['scope']))

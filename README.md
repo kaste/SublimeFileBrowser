@@ -477,8 +477,9 @@ Disabling auto-refresh disables this fallback too.
 
 The dired view uses your active color scheme, and roughly derives colors
 from `--greenish` and `--blueish` and `line_diff_modified/--yellowish`.
-Stats are a quieter version of the file or directory color. Marked items
-reverse their name color and background; cut items fade. And so on.
+Stats are a quieter version of the file or directory color. By default, marked
+items use the editor background as their text color and the displayed name’s
+foreground as their background. Cut items fade.
 
 You can customize these colors by editing you scheme and/or by using the
 dired settings.  Generally, scheme wins over settings.
