@@ -10,7 +10,7 @@ import sublime
 from unittesting import DeferrableViewTestCase
 
 from FileBrowser import listing_color_schemes as schemes
-from FileBrowser.show import create_dired_view
+from FileBrowser.show import create_dired_view, retarget_dired_view
 
 
 class ListingSchemeTest(DeferrableViewTestCase):
@@ -28,6 +28,18 @@ class ListingSchemeTest(DeferrableViewTestCase):
         jump_list.settings().set('color_scheme', 'Breakers.sublime-color-scheme')
         jump_list.run_command('dired_jump_list', {'reuse': True})
         self.assertEqual(jump_list.settings().get('color_scheme'), 'Breakers.sublime-color-scheme')
+
+    def test_refreshed_dired_view_respects_a_buffer_scheme_override(self):
+        view = create_dired_view(self.window)
+        self.addCleanup(view.close)
+        with tempfile.TemporaryDirectory() as directory:
+            retarget_dired_view(view, directory)
+            settings = view.settings()
+            override = next(name + schemes.EXTENSION for name in ('Celeste', 'Mariana')
+                            if name + schemes.EXTENSION != settings.get('color_scheme'))
+            settings.set('color_scheme', override)
+            yield 0  # Let view settings listeners run.
+            self.assertEqual(settings.get('color_scheme'), override)
 
     def test_open_listings_drive_generation_and_follow_project_changes(self):
         light = 'Celeste' + schemes.EXTENSION

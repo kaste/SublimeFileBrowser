@@ -12,7 +12,7 @@ from sublime_plugin import EventListener, WindowCommand, TextCommand
 
 from .common import (
     DiredBaseCommand, ListingItem, calc_width, display_path, emit_event, get_group, hijack_window,
-    history_replace, set_proper_scheme, NT, PARENT_SYM, active_filter_query, filter_entries,
+    history_replace, NT, PARENT_SYM, active_filter_query, filter_entries,
     BROWSE_SYNTAX, COMPACT_SYNTAX, listings, sync_view_watches, filter_snapshots,
     path_error, is_windows_directory_link, display_path_separator, empty_note)
 from .sidebar_excludes import project_root_for_path, resolve_project_root
@@ -257,11 +257,6 @@ class dired_refresh(TextCommand, DiredBaseCommand):
         syntax = BROWSE_SYNTAX if settings.get('dired_show_stats', False) else COMPACT_SYNTAX
         if settings.get('syntax') != syntax:
             self.view.assign_syntax(syntax)
-
-        # after restart ST, callback seems to disappear, so reset callback on each refresh
-        # for more reliability
-        self.view.settings().clear_on_change('color_scheme')
-        self.view.settings().add_on_change('color_scheme', lambda: set_proper_scheme(self.view))
 
         path = self.path
         if path == 'ThisPC\\':
