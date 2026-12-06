@@ -263,6 +263,81 @@ class ListingSchemeTest(DeferrableViewTestCase):
             self.assertEqual(marked['background'], '#ffffff')
             self.assertNotEqual(style('text.plain')['foreground'], '#427351')
 
+    def test_omitted_name_foregrounds_derive_marks_cut_and_stats_from_string(self):
+        with tempfile.TemporaryDirectory(dir=Path(sublime.packages_path()) / 'User') as tmp:
+            directory = Path(tmp)
+            filename = directory.name + schemes.EXTENSION
+            source = 'Packages/User/{}/{}'.format(directory.name, filename)
+            (directory / filename).write_text(json.dumps({
+                'globals': {'foreground': '#ffffff', 'background': '#000000'},
+                'variables': {'strings': '#c8c8c8'},
+                'rules': [
+                    {'scope': 'string', 'foreground': '#123456'},
+                    {'scope': 'string', 'foreground': 'var(strings)', 'background': '#204080'},
+                    {'scope': 'string.name.directory', 'font_style': 'italic'},
+                ],
+            }))
+            yield lambda: source in sublime.find_resources(filename)
+            self.view.assign_syntax(schemes.BROWSE_SYNTAX)
+            self.view.run_command('append', {'characters': '≡ file\u200b 42\n▸ dir/\u200b 24'})
+            style = self.view.style_for_scope
+
+            def color(text):
+                return style(self.view.scope_name(self.view.find(text, 0).a))['foreground']
+
+            def install(overrides):
+                contents = self.render(source, overrides)
+                schemes.synchronize(directory / 'generated', {filename: contents})
+                return contents
+
+            install({'file': {'foreground': '#123456', 'background': '#120034'},
+                     'directory': '#abcdef'})
+            yield lambda: color('file') == '#123456' and color('dir') == '#abcdef'
+            self.assertEqual(style('dired.marked.file')['foreground'], self.view.style()['background'])
+            self.assertEqual(style('dired.marked.directory')['background'], color('dir'))
+
+            overrides = {'file': None, 'directory': {'foreground': None, 'font_style': 'bold'}}
+            contents = install(overrides)
+            yield lambda: color('file') == '#c8c8c8' and color('dir') == '#c8c8c8'
+            for kind, name in [('file', 'file'), ('directory', 'dir')]:
+                self.assertEqual(style('dired.marked.' + kind)['foreground'], self.view.style()['background'])
+                self.assertEqual(style('dired.marked.' + kind)['background'], color(name))
+                self.assertEqual(style('dired.cut.' + kind)['foreground'], '#8c8c8c')
+            self.assertEqual(color('42'), '#787878')
+            self.assertEqual(color('24'), '#858585')
+            self.assertEqual(self.render(source, overrides), contents)
+
+    def test_name_ink_uses_native_order_for_equally_specific_foregrounds(self):
+        with tempfile.TemporaryDirectory(dir=Path(sublime.packages_path()) / 'User') as tmp:
+            directory = Path(tmp)
+            filename = directory.name + schemes.EXTENSION
+            base = directory / (directory.name + '.tmTheme')
+            source = 'Packages/User/{}/{}'.format(directory.name, base.name)
+            base.write_bytes(plistlib.dumps({'settings': [
+                {'settings': {'foreground': '#ffffff', 'background': '#000000'}},
+                {'scope': 'text string', 'settings': {'foreground': '#a0a0a0'}},
+            ]}))
+            yield lambda: source in sublime.find_resources(base.name)
+            output = schemes.output_directory() / filename
+            self.addCleanup(lambda: output.unlink() if output.exists() else None)
+            scope = 'text.dired dired.item.file string.name.file.dired'
+            style = self.view.style_for_scope
+
+            def install():
+                contents = self.render(source, {'file': '#123456'})
+                schemes.synchronize(output.parent, {filename: contents})
+
+            install()
+            yield lambda: style(scope)['foreground'] == '#123456'
+            self.assertEqual(style('dired.marked.file')['background'], style(scope)['foreground'])
+
+            (directory / filename).write_text(json.dumps({
+                'rules': [{'scope': 'text string', 'foreground': '#c8c8c8'}],
+            }))
+            yield lambda: style(scope)['foreground'] == '#c8c8c8'
+            install()
+            yield lambda: style('dired.marked.file')['background'] == style(scope)['foreground']
+
     def test_sublime_evaluates_expressions_in_names_and_derived_region_colors(self):
         with tempfile.TemporaryDirectory(dir=Path(sublime.packages_path()) / 'User') as tmp:
             directory = Path(tmp)

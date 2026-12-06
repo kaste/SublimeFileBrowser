@@ -9,7 +9,7 @@ SCHEME_SAMPLE = re.compile(r'(?<![\w.-])(?:scope\(([^()]*)\)|background\(\))')
 
 
 def listing_rules(palette, gutter, layers, punctuation_base='text punctuation', *,
-                  name_inks=None, scope_foreground=None, scheme_styles_region=None,
+                  displayed_style=None, scope_foreground=None, scheme_styles_region=None,
                   highlight_visibility=True):
     paper, ink = palette['background'], palette['foreground']
     light = brightness(paper) > brightness(ink)
@@ -17,15 +17,17 @@ def listing_rules(palette, gutter, layers, punctuation_base='text punctuation', 
     surface = adjacent_background(paper)
     rules = []
 
-    def rule(role, selector, foreground, region_background=None, font_style=None):
+    def rule(role, selector, foreground, region_background=None, font_style=None, *,
+             displayed_scope=None):
         style = dict(foreground=foreground, background=region_background, font_style=font_style)
         style.update(style_overrides(role, layers, paper, scope_foreground,
                                      region=region_background is not None))
         style = {k: v for k, v in style.items() if v is not None}
         if style:
             rules.append({'name': 'FileBrowser: ' + role, 'scope': selector, **style})
-        # Other roles still need a color to blend when this foreground is omitted.
-        return style.get('foreground', ink)
+        if displayed_scope and displayed_style:
+            return displayed_style(displayed_scope, selector, style)
+        return style
 
     def region(role, scope, foreground, background):
         # Sublime merges properties, so a less specific background would still
@@ -40,10 +42,11 @@ def listing_rules(palette, gutter, layers, punctuation_base='text punctuation', 
     for kind, hue, strength in [('file', green, 60), ('directory', blue, 200 / 3)]:
         target = 'text.dired string.name.' + kind
         default_ink = mix(hue, ink, 60) if light else hue
-        fg = rule(kind, fallback('text string', target + '.dired'), default_ink)
+        name = rule(
+            kind, fallback('text string', target + '.dired'), default_ink,
+            displayed_scope=f'text.dired dired.item.{kind} string.name.{kind}.dired')
 
-        # Derive stats and marks from the scheme's own name color if it has one.
-        entry = names[kind] = (name_inks or {}).get(kind, fg)
+        entry = names[kind] = name.get('foreground', ink)
         stats = fallback('text string', target + '.stats.dired')
         rule(kind + '_stats', stats, mix(entry, paper, strength))
         region('marked', 'dired.marked.' + kind, paper, entry)
@@ -59,8 +62,8 @@ def listing_rules(palette, gutter, layers, punctuation_base='text punctuation', 
     folder = names['directory']
     symbols = map(punctuation, ('directory.symbol', 'file.symbol', 'directory.slash'))
     symbol_ink = folder if light else mix(blue, palette['purplish'], 45)
-    symbol = rule('symbol', ', '.join(symbols), symbol_ink)
-    rename = rule('rename', punctuation('rename_mode'), palette['redish'])
+    symbol = rule('symbol', ', '.join(symbols), symbol_ink).get('foreground', ink)
+    rename = rule('rename', punctuation('rename_mode'), palette['redish']).get('foreground', ink)
     region('renamed', 'dired.renamed', rename, rename)
     hint = fallback('text comment', 'text.dired comment.hint.dired')
     rule('hint', hint, mix(ink, paper, 50), font_style='italic')
