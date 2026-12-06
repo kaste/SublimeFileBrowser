@@ -29,6 +29,7 @@ RENDERER_VERSION = 4  # Bump when render() or listing_rules() changes its output
 _enabled = False
 _used = {}  # view id -> sources seen since this dired view was opened
 _restored = {}  # startup source tuples awaiting their first listing listener
+_requested = {}  # held sources in explicit listing request order, oldest first
 _verified = {}  # basename -> source stamp:renderer/settings digest:output mtime:size
 _pending = {}  # basename -> (source, observed source stamp) awaiting Sublime's reload
 _defaults = ()
@@ -59,6 +60,7 @@ def plugin_unloaded():
         view.settings().clear_on_change(WATCHER)
     _used.clear()
     _restored.clear()
+    _requested.clear()
     _verified.clear()
     _pending.clear()
 
@@ -93,17 +95,17 @@ class ListingSchemeWatcher(sublime_plugin.ViewEventListener):
         if sources != self.sources:
             self.sources = sources
             _used.setdefault(self.view.id(), set()).update(sources)
-            ensure_schemes(sources)
+            request_schemes(sources)
 
     def on_activated(self):
         if _enabled:
-            ensure_schemes(view_schemes(self.view.settings()))
+            request_schemes(view_schemes(self.view.settings()))
 
     def on_close(self):
         self.view.settings().clear_on_change(WATCHER)
         if _enabled and _used.pop(self.view.id(), None) is not None:
             _restored.pop(self.view.id(), None)
-            ensure_schemes(held_sources(), prune=True)
+            ensure_schemes(preferred_held_sources().values(), prune=True)
 
 
 class DiredColorSchemeListener(sublime_plugin.EventListener):
@@ -112,9 +114,8 @@ class DiredColorSchemeListener(sublime_plugin.EventListener):
         name = scheme_name(path) if path else None
         if not name or Path(path) == output_directory() / (name + EXTENSION):
             return
-        sources = sorted(s for s in held_sources() if scheme_name(s) == name)
-        if sources:
-            source = sources[-1]
+        source = preferred_held_sources().get(name)
+        if source:
             defer_sampling(name, (source, scheme_input_stamp(source, 'FileBrowser')), restart=True)
         elif _verified.pop(name, None) is not None:
             write_manifest()
@@ -134,11 +135,28 @@ def settings_changed(*, startup=False):
     if not startup and not style_changed and defaults == _defaults:
         return
     _defaults, _overrides, _highlight_visibility = defaults, overrides, highlight
-    ensure_schemes(held_sources() if startup or style_changed else defaults, startup=startup)
+    preferred = preferred_held_sources()
+    sources = (preferred.values() if startup or style_changed else
+               (preferred[scheme_name(s)] for s in defaults))
+    ensure_schemes(sources, startup=startup)
 
 
 def held_sources():
     return set(_defaults).union(*_used.values())
+
+
+def preferred_held_sources():
+    held = held_sources()
+    for released in _requested.keys() - held:
+        del _requested[released]
+    return {scheme_name(s): s for s in chain(sorted(held), _requested)}
+
+
+def request_schemes(sources):
+    for source in sources:
+        _requested.pop(source, None)
+        _requested[source] = None
+    ensure_schemes(sources)
 
 
 def ensure_schemes(sources, *, prune=False, startup=False, confirmed=None):
@@ -146,7 +164,7 @@ def ensure_schemes(sources, *, prune=False, startup=False, confirmed=None):
     directory = output_directory()
     keep = set()
     missing = {}
-    for name, source in {scheme_name(s): s for s in sorted(sources)}.items():
+    for name, source in {scheme_name(s): s for s in sources}.items():
         stamp = scheme_input_stamp(source, 'FileBrowser')
         observed = (source, stamp)
         path = directory / (name + EXTENSION)
