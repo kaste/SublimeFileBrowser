@@ -520,13 +520,13 @@ override wins over `"*"`, then the default. A string instead of a style object
 is shorthand for `foreground`.
 
 Both color fields accept Sublime color scheme values such as `#f80`,
-`var (--greenish)` or `color(scope(markup.changed) blend(background() 50%))`.
+`var(--greenish)` or `color(scope(markup.changed) blend(background() 50%))`.
 FileBrowser substitutes the sampled scope foreground and editor background;
 Sublime evaluates the expression. Only when a region’s entire `background`
 value is `background()` does FileBrowser use the nearest distinct color, so
 Sublime draws the foreground as ink instead of a fill. E.g. to mark entries
 with editor background ink on white, use
-`"marked": {"foreground": "background ()", "background": "#fff"}`.
+`"marked": {"foreground": "background()", "background": "#fff"}`.
 
 FileBrowser generates `Packages/User/FileBrowser/<scheme>.sublime-color-scheme`
 for the schemes used by open dired views, including both schemes when using
