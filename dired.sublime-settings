@@ -133,6 +133,11 @@
   // {"*": {"marked": {"foreground": "background()", "background": "#fff"},
   //        "directory": {"foreground": "var(--greenish)", "font_style": "bold"}}}
   //
+  // Omitted properties inherit from "*", then the role default. A null
+  // property (e.g. "marked": {"background": null}) leaves that property to
+  // the scheme. A null role omits the whole style unless a more specific
+  // override supplies a property. Regions are still drawn.
+  //
   // Use Sublime colors, including color(scope(markup.changed) blend(background() 50%)).
   //     scope(...) samples a foreground;
   //     background() samples the editor background.

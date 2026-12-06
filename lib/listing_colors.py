@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 
 
+STYLE_PROPERTIES = ('foreground', 'background', 'font_style')
 SCHEME_SAMPLE = re.compile(r'(?<![\w.-])(?:scope\(([^()]*)\)|background\(\))')
 
 
@@ -17,15 +18,14 @@ def listing_rules(palette, gutter, layers, punctuation_base='text punctuation', 
     rules = []
 
     def rule(role, selector, foreground, region_background=None, font_style=None):
-        style = {'foreground': foreground}
-        if region_background is not None:
-            style['background'] = region_background
-        if font_style is not None:
-            style['font_style'] = font_style
+        style = dict(foreground=foreground, background=region_background, font_style=font_style)
         style.update(style_overrides(role, layers, paper, scope_foreground,
                                      region=region_background is not None))
-        rules.append({'name': 'FileBrowser: ' + role, 'scope': selector, **style})
-        return style['foreground']
+        style = {k: v for k, v in style.items() if v is not None}
+        if style:
+            rules.append({'name': 'FileBrowser: ' + role, 'scope': selector, **style})
+        # Other roles still need a color to blend when this foreground is omitted.
+        return style.get('foreground', ink)
 
     def region(role, scope, foreground, background):
         # Sublime merges properties, so a less specific background would still
@@ -82,22 +82,31 @@ def listing_rules(palette, gutter, layers, punctuation_base='text punctuation', 
 def style_overrides(role, layers, paper, scope_foreground, *, region):
     properties = {}
     for layer in layers:
-        style = layer.get(role)
+        if role not in layer:
+            continue
+        style = layer[role]
+        if style is None:
+            properties = dict.fromkeys(STYLE_PROPERTIES)
+            continue
         if isinstance(style, str):  # Original foreground-only setting.
             style = {'foreground': style}
         if not isinstance(style, dict):
             continue
 
-        for key in ('foreground', 'background', 'font_style'):
-            value = style.get(key)
-            if isinstance(value, str):
+        for key in STYLE_PROPERTIES:
+            if key not in style:
+                continue
+            value = style[key]
+            if value is None:
+                properties[key] = None
+            elif isinstance(value, str):
                 properties[key] = value.strip()
 
     def sample(match):
         return paper if match[1] is None else scope_foreground(match[1].strip())
 
     for key in ('foreground', 'background'):
-        if key not in properties:
+        if properties.get(key) is None:
             continue
         if region and key == 'background' and properties[key] == 'background()':
             properties[key] = adjacent_background(paper)
