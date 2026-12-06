@@ -152,8 +152,25 @@ def prune_unused():
 
 def has_base_scheme(name):
     own = 'Packages/User/FileBrowser/' + name + EXTENSION
-    return any(resource != own for suffix in (EXTENSION, '.tmTheme')
+    return any(resource != own and declares_global_settings(resource)
+               for suffix in (EXTENSION, '.tmTheme')
                for resource in sublime.find_resources(name + suffix))
+
+
+def declares_global_settings(resource):
+    try:
+        if resource.lower().endswith('.tmtheme'):
+            data = plistlib.loads(sublime.load_binary_resource(resource))
+            return any(isinstance(rule, dict) and not rule.get('scope')
+                       and isinstance(rule.get('settings'), dict) and rule['settings']
+                       for rule in data.get('settings', []))
+
+        data = sublime.decode_value(sublime.load_resource(resource))
+        globals_ = data.get('globals')
+        return isinstance(globals_, dict) and bool(globals_)
+    except (OSError, ValueError, TypeError, AttributeError,
+            plistlib.InvalidFileException, ExpatError):
+        return False
 
 
 def output_directory():
