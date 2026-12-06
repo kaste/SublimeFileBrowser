@@ -115,6 +115,61 @@ class ListingSchemeTest(DeferrableViewTestCase):
                 yield lambda: base.stem not in schemes._pending
                 self.assertEqual(generated_ink(), '#abcdef')
 
+    def test_colliding_tmthemes_keep_the_last_requested_palette_until_released(self):
+        with tempfile.TemporaryDirectory(dir=Path(sublime.packages_path()) / 'User') as tmp, \
+                tempfile.TemporaryDirectory() as output:
+            directory = Path(tmp)
+            name = directory.name
+            base = name + '.tmTheme'
+            colors = ['#abcdef', '#123456']
+            sources = []
+            for subdir, color in zip(('A', 'Z'), colors):
+                path = directory / subdir / base
+                path.parent.mkdir()
+                path.write_bytes(plistlib.dumps({'settings': [{'settings': {
+                    'foreground': color, 'background': '#000000',
+                }}]}))
+                sources.append('Packages/User/{}/{}/{}'.format(name, subdir, base))
+            early, late = sources
+            yield lambda: set(sources).issubset(sublime.find_resources(base))
+            generated = Path(output) / (name + schemes.EXTENSION)
+
+            def generated_ink():
+                content = generated.read_text()[len(schemes.HEADER):]
+                return next(r['foreground'] for r in json.loads(content)['rules']
+                            if r['name'] == 'FileBrowser: colorblind')
+
+            a, z = (SimpleNamespace(view=v) for v in (self.view, self.window.new_file()))
+            self.addCleanup(z.view.close)
+            a.view.settings().set('color_scheme', early)
+            z.view.settings().set('color_scheme', late)
+            used = {a.view.id(): {early}, z.view.id(): {late}}
+            with patch.multiple(schemes, _verified={}, _pending={}, _requested={},
+                                _defaults=(late,), _used=used,
+                                _overrides=None, _highlight_visibility=True,
+                                output_directory=lambda: Path(output), write_manifest=Mock()):
+                activate = schemes.ListingSchemeWatcher.on_activated
+                activate(z)
+                self.assertEqual(generated_ink(), colors[1])
+                activate(a)  # The lexically first path was requested last.
+                yield lambda: generated_ink() == colors[0]
+
+                settings = {'color_scheme': late, 'dired_color_overrides': {'*': {}}}
+                with patch.object(schemes.sublime, 'load_settings', return_value=settings):
+                    schemes.settings_changed()
+                self.assertNotIn(name, schemes._pending)
+                self.assertEqual(generated_ink(), colors[0])
+
+                save = SimpleNamespace(file_name=lambda: str(directory / 'Z' / base))
+                schemes.DiredColorSchemeListener().on_post_save(save)
+                self.assertEqual(schemes._pending[name][0], early)
+                yield lambda: name not in schemes._pending
+                self.assertEqual(generated_ink(), colors[0])
+
+                schemes.ListingSchemeWatcher.on_close(a)
+                yield lambda: generated_ink() == colors[1]
+                self.assertNotIn(early, schemes._requested)
+
     def test_sublime_merges_defaults_but_prefers_a_rule_in_the_base_tmtheme(self):
         with tempfile.TemporaryDirectory(dir=Path(sublime.packages_path()) / 'User') as tmp:
             directory = Path(tmp)
