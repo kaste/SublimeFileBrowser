@@ -1,0 +1,18 @@
+≡ SYNTAX TEST "Packages/FileBrowser/compact/dired.sublime-syntax"
+▾ .git\⁣
+≡   ^ dired.excluded dired.fileattr.hidden punctuation.definition.directory.slash.dired
+≡    ^ dired.item.directory - string.name
+   ▾ cookies\  <empty>⁢
+≡  ^^^^^^^ dired.excluded string.name.directory.dired - dired.fileattr.hidden
+≡         ^ punctuation.definition.directory.slash.dired
+≡            ^^^^^^^ string.error.dired
+≡                   ^ dired.excluded - string.error.dired
+   ▸ hooks/
+≡  ^^^^^ string.name.directory.dired - dired.excluded - dired.fileattr.hidden
+   ▾ void/	<empty>⁡
+≡  ^^^^ dired.fileattr.hidden string.name.directory.dired - dired.excluded
+≡        ^^^^^^^ string.error.dired
+   ≡ literal.⁣⁠
+≡  ^^^^^^^ string.name.file.dired - dired.excluded - dired.fileattr.hidden
+≡         ^^ string.name.file.extension.dired
+≡           ^ dired.item.file - string.name

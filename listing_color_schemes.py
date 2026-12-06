@@ -11,7 +11,7 @@ from xml.parsers.expat import ExpatError
 import sublime
 import sublime_plugin
 
-from .common import BROWSE_SYNTAX, RENAME_SYNTAX
+from .common import BROWSE_SYNTAX, COMPACT_SYNTAX, RENAME_SYNTAX
 from .lib.listing_colors import listing_rules
 
 
@@ -25,6 +25,7 @@ _used = {}  # view id -> sources seen since this dired view was opened
 _ready = set()  # scheme names already rendered with the current overrides
 _defaults = ()
 _overrides = {}
+_highlight_visibility = True
 
 
 def plugin_loaded():
@@ -99,7 +100,7 @@ class DiredColorSchemeListener(sublime_plugin.EventListener):
 
 
 def settings_changed():
-    global _defaults, _overrides
+    global _defaults, _overrides, _highlight_visibility
     prefs = sublime.load_settings('Preferences.sublime-settings')
     syntax = sublime.load_settings(LISTING_SETTINGS)
     _defaults = view_schemes({
@@ -107,9 +108,11 @@ def settings_changed():
         for key in ('color_scheme', 'light_color_scheme', 'dark_color_scheme')
     })
     overrides = syntax.get('dired_color_overrides')
-    if overrides != _overrides:
+    highlight = syntax.get('dired_highlight_hidden_and_excluded', True)
+    if overrides != _overrides or highlight != _highlight_visibility:
         _ready.clear()
         _overrides = overrides
+        _highlight_visibility = highlight
     ensure_schemes(held_sources())
 
 
@@ -131,7 +134,8 @@ def ensure_schemes(sources):
         for name, source in missing.items():
             if has_base_scheme(name):
                 layers = style_layers(_overrides, name)
-                contents[name + EXTENSION] = render(probe, source, layers)
+                contents[name + EXTENSION] = render(
+                    probe, source, layers, highlight_visibility=_highlight_visibility)
     finally:
         window.destroy_output_panel(PANEL)
 
@@ -156,7 +160,7 @@ def output_directory():
     return Path(sublime.packages_path()) / 'User' / 'FileBrowser'
 
 
-def render(probe, source, layers):
+def render(probe, source, layers, *, highlight_visibility=True):
     probe.settings().set('color_scheme', source)
     # When the scheme supplies its own name colors, derive marks and cut
     # entries from those colors too. Ignore our own previously emitted rules.
@@ -183,7 +187,8 @@ def render(probe, source, layers):
 
     rules = listing_rules(probe.style(), gutter, layers, punctuation, name_inks=inks,
                           scope_foreground=lambda scope: style(scope)['foreground'],
-                          scheme_styles_region=scheme_styles_region)
+                          scheme_styles_region=scheme_styles_region,
+                          highlight_visibility=highlight_visibility)
     return HEADER + json.dumps({'rules': rules}, indent=2) + '\n'
 
 
@@ -197,7 +202,7 @@ def listing_views():
 
 
 def is_listing(settings):
-    return settings.get('syntax') in (BROWSE_SYNTAX, RENAME_SYNTAX)
+    return settings.get('syntax') in (BROWSE_SYNTAX, COMPACT_SYNTAX, RENAME_SYNTAX)
 
 
 def view_schemes(settings):

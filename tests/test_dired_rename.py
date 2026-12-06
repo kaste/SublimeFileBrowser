@@ -29,7 +29,7 @@ class DiredRenameTest(DeferrableViewTestCase):
         with tempfile.TemporaryDirectory() as root:
             folder = Path(root, 'folder.name')
             folder.mkdir()
-            empty = folder / 'empty'
+            empty = folder / 'empty.dir'
             empty.mkdir()
             child = folder / ' child.\u200bHE\u2063'
             child.touch()
@@ -39,6 +39,9 @@ class DiredRenameTest(DeferrableViewTestCase):
             settings.set('dired_header', True)
             settings.set('dired_display_path_separator', 'windows')
             settings.set('dired_show_stats', stats)
+            settings.set('dired_show_hidden_files', True)
+            settings.set('dired_hidden_files_patterns', ['*'])
+            settings.set('dired_filter', '.')
             retarget_dired_view(self.view, root)
             expanded = [str(d) + os.sep for d in (folder, empty)]
             self.view.run_command('dired_refresh', {'to_expand': expanded})
@@ -49,10 +52,13 @@ class DiredRenameTest(DeferrableViewTestCase):
             self.view.run_command('dired_rename')
             self.assertEqual(self.view.rowcol(self.view.sel()[0].b), (row, 4))
             self.assertEqual(settings.get('dired_index'), index)
+            self.assertEqual(settings.get('dired_filter'), '.')
+            for selector in ('dired.fileattr.hidden', 'dired.excluded', 'string.name.file.stats'):
+                self.assertFalse(self.view.find_by_selector(selector))
             self.assertEqual(set(settings.get('dired_expanded_paths')), set(expanded))
             self.assertEqual(self.line(row), '\t≡ ' + child.name)
             self.assertEqual(self.line(index.index(expanded[0])), '▾ folder.name' + os.sep)
-            self.assertEqual(self.line(index.index(expanded[1])), '	▾ empty' + os.sep)
+            self.assertEqual(self.line(index.index(expanded[1])), '\t▾ empty.dir' + os.sep)
             self.assertIn('[RENAME MODE]', self.line(1))
             self.assertIn('Discard changes', self.view.get_status('__FileBrowser__'))
             self.assertTrue(self.view.match_selector(self.view.text_point(row, 0) + 10,
@@ -64,6 +70,7 @@ class DiredRenameTest(DeferrableViewTestCase):
             target = child.with_name(' new.' + child.name[1:]) if commit else child
             self.assertTrue(target.is_file())
             self.assertIn(str(target), settings.get('dired_index'))
+            self.assertTrue(self.view.match_selector(self.view.text_point(row, 3), 'dired.excluded'))
             self.assertEqual(settings.get('dired_show_stats'), stats)
             self.assertEqual(self.line(row).count('\u200b'), 2 if stats else 1)
 
@@ -106,8 +113,7 @@ class DiredRenameTest(DeferrableViewTestCase):
                 self.view.run_command('dired_refresh', {'goto': original.name})
                 row = settings.get('dired_index').index(str(original))
                 naked = '≡ ' + original.name
-                if stats:
-                    self.assertNotEqual(self.line(row), naked)
+                self.assertNotEqual(self.line(row), naked)
                 self.view.run_command('dired_rename')
                 if edit_name:
                     self.view.run_command('insert', {'characters': 'changed.'})

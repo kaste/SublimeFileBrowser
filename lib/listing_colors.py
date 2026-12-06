@@ -8,7 +8,8 @@ SCHEME_SAMPLE = re.compile(r'(?<![\w.-])(?:scope\(([^()]*)\)|background\(\))')
 
 
 def listing_rules(palette, gutter, layers, punctuation_base='text punctuation', *,
-                  name_inks=None, scope_foreground=None, scheme_styles_region=None):
+                  name_inks=None, scope_foreground=None, scheme_styles_region=None,
+                  highlight_visibility=True):
     paper, ink = palette['background'], palette['foreground']
     light = brightness(paper) > brightness(ink)
     green, blue = palette['greenish'], palette['bluish']
@@ -47,6 +48,13 @@ def listing_rules(palette, gutter, layers, punctuation_base='text punctuation', 
         rule(kind + '_stats', stats, mix(entry, paper, strength))
         region('marked', 'dired.marked.' + kind, paper, entry)
         region('cut', 'dired.cut.' + kind, mix(entry, paper, 70), surface)
+
+    if highlight_visibility:
+        base = 'dired string.name'
+        hidden = fallback(base, 'text.dired dired.fileattr.hidden string.name')
+        excluded = fallback(base, 'text.dired dired.excluded string.name')
+        rule('hidden', hidden, mix(blue, ink, 55))
+        rule('excluded', excluded + ' - dired.fileattr.hidden', mix(ink, paper, 60))
 
     folder = names['directory']
     symbols = map(punctuation, ('directory.symbol', 'file.symbol', 'directory.slash'))

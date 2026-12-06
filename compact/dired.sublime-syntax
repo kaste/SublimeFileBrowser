@@ -1,0 +1,14 @@
+%YAML 1.2
+---
+name: dired (compact)
+hidden: true
+scope: text.dired.compact
+extends: Packages/FileBrowser/dired.sublime-syntax
+variables:
+  stats: ''
+  # Consume exactly the last reserved codepoint; earlier ones are literal.
+  tag: '[\x{2060}-\x{2063}]?'
+  hidden: '\x{2061}'
+  excluded: '\x{2062}'
+  both: '\x{2063}'
+contexts: {}

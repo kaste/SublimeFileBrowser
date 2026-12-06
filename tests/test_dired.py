@@ -219,6 +219,7 @@ class UnavailableItemTest(unittest.TestCase):
             command = common.DiredBaseCommand()
             command.view = mock.Mock()
             command.view.settings.return_value = {}
+            command.view.window.return_value = None
             self.assertEqual(command.walkdir(link + os.sep), ([], 'Symlink target does not exist'))
             entry, = common._do_scandir(root)
             self.assertEqual(entry.is_dir, common.NT)
