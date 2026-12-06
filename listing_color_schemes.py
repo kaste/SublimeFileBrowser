@@ -301,8 +301,12 @@ def synchronize(directory, contents):
 
 
 def prune_generated(directory, keep):
-    for path in directory.glob('*' + EXTENSION):
-        if path.name in keep or not path.is_file():
+    files = {path.name: path for path in directory.glob('*' + EXTENSION) if path.is_file()}
+    # A requested spelling missing from the listing may still resolve to a file.
+    aliases = [directory / name for name in keep - files.keys() if (directory / name).is_file()]
+    for name in files.keys() - keep:
+        path = files[name]
+        if any(path.samefile(alias) for alias in aliases):
             continue
         if path.read_bytes().startswith(HEADER.encode()):
             path.unlink()

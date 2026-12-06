@@ -419,6 +419,22 @@ class SchemeFilesTest(unittest.TestCase):
             self.assertEqual(foreign.read_text(), 'custom')
             self.assertEqual(destination.read_text(), 'custom' if aliases_foreign else content)
 
+    def test_prune_respects_the_filesystems_case_for_kept_schemes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            listed = root / ('mariana' + schemes.EXTENSION)
+            keep = root / ('Mariana' + schemes.EXTENSION)
+            content = schemes.HEADER + '{}'
+            schemes.synchronize(root, {listed.name: content})
+            aliases_listed = keep.exists()
+            if not aliases_listed:
+                schemes.synchronize(root, {keep.name: content})
+
+            schemes.prune_generated(root, {keep.name})
+
+            self.assertTrue(keep.is_file(), 'pruned the requested scheme')
+            self.assertEqual(listed.exists(), aliases_listed)
+
     def test_only_generated_files_are_replaced_or_pruned(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
