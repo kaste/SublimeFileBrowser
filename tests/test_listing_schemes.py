@@ -4,7 +4,7 @@ import plistlib
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import sublime
 from unittesting import DeferrableViewTestCase
@@ -59,8 +59,8 @@ class ListingSchemeTest(DeferrableViewTestCase):
 
         with tempfile.TemporaryDirectory() as tmp, \
                 patch.object(schemes, 'output_directory', return_value=Path(tmp)), \
-                patch.object(schemes, '_used', {}), patch.object(schemes, '_ready', set()), \
-                patch.object(schemes, '_defaults', (light,)):
+                patch.object(schemes, '_used', {}), \
+                patch.multiple(schemes, _defaults=(light,), _verified={}, write_manifest=Mock()):
             root = Path(tmp)
             view = create_dired_view(window)
             self.addCleanup(lambda: view.close() if view.is_valid() else None)
@@ -80,6 +80,39 @@ class ListingSchemeTest(DeferrableViewTestCase):
             view.close()
             yield lambda: not (root / other).exists()
             self.assertEqual(set(root.iterdir()), {root / light})
+
+    def test_same_turn_write_and_activation_wait_for_sublime_to_reload_the_probe_style(self):
+        with tempfile.TemporaryDirectory(dir=Path(sublime.packages_path()) / 'User') as tmp, \
+                tempfile.TemporaryDirectory() as output:
+            base = Path(tmp) / (Path(tmp).name + schemes.EXTENSION)
+            source = 'Packages/User/{}/{}'.format(base.parent.name, base.name)
+            generated = Path(output) / base.name
+
+            def change_color(color, padding=''):
+                base.write_text(json.dumps({
+                    'globals': {'foreground': color, 'background': '#222222'},
+                }) + padding)
+
+            def generated_ink():
+                content = generated.read_text()[len(schemes.HEADER):]
+                return next(r['foreground'] for r in json.loads(content)['rules']
+                            if r['name'] == 'FileBrowser: colorblind')
+
+            change_color('#010203')
+            yield lambda: source in sublime.find_resources(base.name)
+            settings = {'color_scheme': source}
+            watcher = SimpleNamespace(view=SimpleNamespace(settings=lambda: settings))
+            with patch.multiple(schemes, _verified={}, _pending={}, _used={1: {source}},
+                                output_directory=lambda: Path(output), write_manifest=Mock()):
+                activate = schemes.ListingSchemeWatcher.on_activated
+                activate(watcher)
+                self.assertEqual(generated_ink(), '#010203')
+                change_color('#abcdef', '\n')  # Distinct size even on coarse filesystems.
+                activate(watcher)  # No intervening event-loop turn.
+                self.assertIn(base.stem, schemes._pending)
+                self.assertEqual(generated_ink(), '#010203')
+                yield lambda: base.stem not in schemes._pending
+                self.assertEqual(generated_ink(), '#abcdef')
 
     def test_sublime_merges_defaults_but_prefers_a_rule_in_the_base_tmtheme(self):
         with tempfile.TemporaryDirectory(dir=Path(sublime.packages_path()) / 'User') as tmp:
@@ -254,7 +287,7 @@ class ListingSchemeTest(DeferrableViewTestCase):
             self.assertEqual(style('dired.cut.directory')['foreground'], '#008c00')
 
     def render(self, source, overrides):
-        return schemes.render(self.view, source, [overrides])
+        return schemes.render(self.view, source, [overrides], schemes.scheme_inputs(source))
 
 
 class SchemeFilesTest(unittest.TestCase):
@@ -270,7 +303,7 @@ class SchemeFilesTest(unittest.TestCase):
         filename = 'Example' + schemes.EXTENSION
         listener = schemes.DiredColorSchemeListener()
 
-        with patch.object(schemes, '_ready', {'Example'}), \
+        with patch.multiple(schemes, _defaults=(filename,), _pending={}), \
                 patch.object(schemes.sublime, 'set_timeout') as schedule:
             def save(path):
                 listener.on_post_save(SimpleNamespace(file_name=lambda: str(path)))
@@ -290,8 +323,8 @@ class SchemeFilesTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         root = Path(directory.name)
 
-        with patch.object(schemes, '_used', {}), patch.object(schemes, '_ready', set()), \
-                patch.object(schemes, '_defaults', ()), \
+        with patch.object(schemes, '_used', {}), \
+                patch.multiple(schemes, _defaults=(), _verified={}, write_manifest=Mock()), \
                 patch.object(schemes, 'output_directory', return_value=root), \
                 patch.object(schemes, 'render', return_value=schemes.HEADER + '{}') as render:
             watchers = [
@@ -310,7 +343,7 @@ class SchemeFilesTest(unittest.TestCase):
                 expected = {name + schemes.EXTENSION for name in ('Mariana', 'Breakers')}
                 self.assertEqual(history, expected)
             schemes._used.pop(0)
-            schemes.prune_unused()
+            schemes.ensure_schemes(schemes.held_sources(), prune=True)
             self.assertEqual(len(list(root.iterdir())), 2)
 
     def test_highlight_setting_rewrites_only_visibility_rules_in_cached_scheme(self):
@@ -321,8 +354,8 @@ class SchemeFilesTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, \
                 patch.object(schemes.sublime, 'load_settings', return_value=settings), \
                 patch.object(schemes, 'output_directory', return_value=Path(tmp)), \
-                patch.multiple(schemes, _ready=set(), _used={}, _defaults=(),
-                               _overrides=None, _highlight_visibility=True):
+                patch.multiple(schemes, _verified={}, write_manifest=Mock(),
+                               _used={}, _defaults=(), _overrides=None, _highlight_visibility=True):
             def rules():
                 schemes.settings_changed()
                 content = (Path(tmp) / filename).read_text(encoding='utf-8')
@@ -368,20 +401,29 @@ class SchemeFilesTest(unittest.TestCase):
 
                 source = 'Packages/Base/' + base.name
                 with patch.multiple(schemes.sublime, find_resources=resources,
+                                    packages_path=lambda: str(root),
                                     load_resource=lambda r: path(r).read_text(),
                                     load_binary_resource=lambda r: path(r).read_bytes()), \
+                        patch.object(schemes, 'read_scheme', wraps=schemes.read_scheme) as read, \
                         patch.object(schemes, 'render', return_value=schemes.HEADER + '{}'), \
                         patch.object(schemes, 'output_directory', return_value=output), \
-                        patch.multiple(schemes, _used={1: {source}}, _defaults=(), _ready=set()):
+                        patch.multiple(schemes, _used={1: {source}}, _defaults=(),
+                                       _verified={}, _pending={}, write_manifest=Mock()), \
+                        patch.object(schemes.sublime, 'set_timeout') as schedule:
                     schemes.ensure_schemes({source})
                     self.assertTrue((output / filename).is_file())
+                    self.assertEqual(sum(c.args == (source,) for c in read.call_args_list), 1)
+                    read.reset_mock()
+                    schemes.ensure_schemes({source}, prune=True)
+                    read.assert_not_called()
                     base.unlink()
-                    schemes.prune_unused()
+                    schemes.ensure_schemes(schemes.held_sources(), prune=True)
+                    schedule.call_args.args[0]()  # Confirm the base removal.
                     schemes.ensure_schemes({source})
                     self.assertEqual(list(output.iterdir()), [handwritten])
                     self.assertEqual(handwritten.read_text(), '{}')
                     self.assertEqual(foreign.read_text(), customization)
-                    self.assertNotIn(name, schemes._ready)
+                    self.assertNotIn(name, schemes._verified)
 
     def test_generated_extension_does_not_keep_an_uninstalled_scheme_alive(self):
         name = 'Sone (alt)' + schemes.EXTENSION
@@ -396,26 +438,23 @@ class SchemeFilesTest(unittest.TestCase):
                     patch.object(schemes.sublime, 'load_resource') as load, \
                     patch.object(schemes, 'output_directory', return_value=root), \
                     patch.object(schemes, '_defaults', (name,)), \
-                    patch.object(schemes, '_used', {1: {name}}), \
-                    patch.object(schemes, '_ready', {schemes.scheme_name(name)}):
-                schemes.prune_unused()
+                    patch.multiple(schemes, _used={1: {name}}, _verified={}):
+                schemes.ensure_schemes(schemes.held_sources(), prune=True)
                 self.assertFalse((root / name).exists())
-                self.assertFalse(schemes._ready)
+                self.assertFalse(schemes._verified)
                 load.assert_not_called()
 
     def test_base_requires_nonempty_global_settings_not_variables_or_scoped_styles(self):
         for globals_ in ({}, ['not a mapping']):
-            content = json.dumps({'globals': globals_, 'variables': {'ink': '#abcdef'}})
-            with patch.object(schemes.sublime, 'load_resource', return_value=content):
-                self.assertFalse(schemes.declares_global_settings('Example' + schemes.EXTENSION))
+            data = {'globals': globals_, 'variables': {'ink': '#abcdef'}}
+            self.assertFalse(schemes.declares_global_settings('Example' + schemes.EXTENSION, data))
 
-        content = plistlib.dumps({'settings': [
+        data = {'settings': [
             {'scope': 'comment', 'settings': {'foreground': '#abcdef'}},
             {'settings': {}},
             {'settings': ['not a mapping']},
-        ]})
-        with patch.object(schemes.sublime, 'load_binary_resource', return_value=content):
-            self.assertFalse(schemes.declares_global_settings('Example.tmTheme'))
+        ]}
+        self.assertFalse(schemes.declares_global_settings('Example.tmTheme', data))
 
     def test_handwritten_case_alias_is_not_replaced(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -461,3 +500,177 @@ class SchemeFilesTest(unittest.TestCase):
             self.assertEqual(foreign.read_text(), '{}')
             schemes.prune_generated(root, set())
             self.assertEqual(list(root.iterdir()), [foreign])
+
+
+class ListingSchemeCacheTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.output = self.root / 'User' / 'FileBrowser'
+        self.manifest = self.root / 'Cache' / 'FileBrowser' / 'listing-schemes.json'
+        self.light = 'Light' + schemes.EXTENSION
+        self.dark = 'Dark' + schemes.EXTENSION
+        self.other = 'Other' + schemes.EXTENSION
+        self.stamps = dict.fromkeys((self.light, self.dark, self.other), 'original')
+        self.stamp = Mock(side_effect=lambda s, package: self.stamps[s])
+        self.schedule = Mock()
+        self.base = Mock(return_value=True)
+        self.render = Mock(return_value=schemes.HEADER + '{}')
+        self.window = Mock()
+        self.prefs = {'color_scheme': self.light}
+        prefs = Mock(get=self.prefs.get)
+        self.settings = {'syntax': schemes.COMPACT_SYNTAX, 'color_scheme': 'auto',
+                         'light_color_scheme': self.light, 'dark_color_scheme': self.dark}
+        settings = Mock(get=self.settings.get)
+        self.view = SimpleNamespace(id=lambda: 1, settings=lambda: settings)
+
+        for p in (patch.multiple(schemes, _enabled=True, _verified={}, _pending={},
+                                 _used={}, _restored={}, _defaults=(), _overrides=None,
+                                 _highlight_visibility=True, render=self.render,
+                                 has_base_scheme=self.base, scheme_input_stamp=self.stamp,
+                                 listing_views=lambda: [self.view],
+                                 output_directory=lambda: self.output,
+                                 manifest_path=lambda: self.manifest),
+                  patch.multiple(schemes.sublime, load_settings=lambda n: prefs,
+                                 set_timeout=self.schedule, active_window=lambda: self.window)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_startup_prewarms_unique_defaults_and_views_then_reuses_only_verified_outputs(self):
+        schemes.plugin_loaded()
+        self.assertEqual(self.render.call_count, 2)
+        self.assertEqual(self.stamp.call_count, 2)
+        schemes.ensure_schemes([self.other])  # Not configured after restart.
+        schemes.plugin_unloaded()
+        self.base.reset_mock()
+        self.window.reset_mock()
+
+        schemes.plugin_loaded()
+        self.base.assert_not_called()  # Includes the startup prune.
+        self.window.create_output_panel.assert_not_called()
+        self.assertEqual({p.name for p in self.output.iterdir()}, {self.light, self.dark})
+        self.assertEqual(schemes._used, {1: {self.light, self.dark}})
+        schemes.plugin_unloaded()
+        with patch.object(schemes, 'write_manifest') as save:
+            schemes.plugin_loaded()
+            save.assert_not_called()
+
+        schemes.plugin_unloaded()
+        (self.output / self.dark).unlink()
+        self.render.reset_mock()
+        schemes.plugin_loaded()
+        self.assertEqual([c.args[1] for c in self.render.call_args_list], [self.dark])
+
+    def test_restored_listeners_skip_only_their_unchanged_startup_tuple(self):
+        views = [SimpleNamespace(id=lambda i=i: i, settings=self.view.settings) for i in range(5)]
+        with patch.object(schemes, 'listing_views', return_value=views):
+            schemes.plugin_loaded()
+            self.assertEqual(self.stamp.call_count, 2)  # Unique auto pair across all five.
+            self.stamp.reset_mock()
+            watchers = [schemes.ListingSchemeWatcher(v) for v in views[:-1]]
+            self.stamp.assert_not_called()
+            watchers[0].on_activated()
+            self.assertEqual(self.stamp.call_count, 2)
+
+            self.settings['dark_color_scheme'] = self.other  # Changed before attachment.
+            self.stamp.reset_mock()
+            schemes.ListingSchemeWatcher(views[-1])
+            self.assertCountEqual([c.args[0] for c in self.stamp.call_args_list],
+                                  [self.light, self.other])
+
+    def test_syntax_acquisition_and_activation_recheck_only_current_auto_pair(self):
+        self.prefs['color_scheme'] = self.other
+        schemes.plugin_loaded()
+        schemes._used[1].add(self.other)
+        self.stamps[self.dark] = 'external edit'
+        self.stamps[self.other] = 'also changed'
+        self.stamp.reset_mock()
+        self.render.reset_mock()
+        output_time = (self.output / self.dark).stat().st_mtime_ns
+
+        new_view = SimpleNamespace(id=lambda: 2, settings=self.view.settings)
+        watcher = schemes.ListingSchemeWatcher(new_view)
+        self.render.assert_not_called()
+        self.assertCountEqual([c.args[0] for c in self.stamp.call_args_list],
+                              [self.light, self.dark])
+        self.schedule.call_args.args[0]()
+        self.assertEqual([c.args[1] for c in self.render.call_args_list], [self.dark])
+        self.stamp.reset_mock()
+        self.render.reset_mock()
+        self.stamps[self.light] = 'edited before activation'
+        watcher.on_activated()
+        self.assertCountEqual([c.args[0] for c in self.stamp.call_args_list],
+                              [self.light, self.dark])
+        self.render.assert_not_called()
+        self.schedule.call_args.args[0]()
+        self.assertEqual([c.args[1] for c in self.render.call_args_list], [self.light])
+
+        self.assertEqual((self.output / self.dark).stat().st_mtime_ns, output_time)
+        with patch.object(schemes, 'write_atomic') as write:
+            watcher.on_activated()  # Unchanged bytes still advance the input record.
+            write.assert_not_called()
+        self.assertEqual(self.render.call_count, 1)
+
+        self.stamp.reset_mock()
+        watcher.on_settings_changed()
+        self.stamp.assert_not_called()
+        self.settings['color_scheme'] = self.other  # Return to a warm preview.
+        watcher.on_settings_changed()
+        self.stamp.assert_called_once_with(self.other, 'FileBrowser')
+        self.schedule.call_args.args[0]()
+        self.assertEqual(self.render.call_args.args[1], self.other)
+
+    def test_changed_again_restarts_delay_and_close_does_not_resurrect_a_preview(self):
+        schemes.plugin_loaded()
+        self.schedule.assert_not_called()
+        watcher = schemes.ListingSchemeWatcher(self.view)
+        self.render.reset_mock()
+        self.base.reset_mock()
+        self.stamps[self.dark] = 'first edit'
+        watcher.on_activated()
+        watcher.on_activated()
+        self.assertEqual(self.schedule.call_count, 1)
+        confirm, delay = self.schedule.call_args.args
+        self.assertEqual(delay, 300)
+
+        self.stamps[self.dark] = 'second edit without another activation'
+        confirm()
+        self.assertEqual(self.schedule.call_count, 2)
+        self.base.assert_not_called()
+        later = self.schedule.call_args.args[0]
+        watcher.on_close()
+        confirm()
+        later()
+        self.render.assert_not_called()
+        self.assertFalse((self.output / self.dark).exists())
+
+        (self.output / self.light).unlink()
+        schemes.ensure_schemes([self.light])
+        self.assertTrue((self.output / self.light).exists())
+        self.assertEqual(self.schedule.call_count, 2)
+
+    def test_untrusted_or_changed_inputs_cannot_prewarm(self):
+        schemes.plugin_loaded()
+        schemes.plugin_unloaded()
+        self.manifest.write_bytes(b'{\xff')
+        self.render.reset_mock()
+        schemes.plugin_loaded()
+        self.assertEqual(self.render.call_count, 2)
+
+        schemes.plugin_unloaded()
+        with patch.object(schemes, 'RENDERER_VERSION', -1):
+            schemes.plugin_loaded()
+        self.assertEqual(self.render.call_count, 4)
+
+        schemes.plugin_unloaded()
+        self.prefs['dired_highlight_hidden_and_excluded'] = False
+        self.stamps[self.light] = None
+        self.render.reset_mock()
+        with patch.object(schemes, 'write_atomic', side_effect=PermissionError):
+            schemes.plugin_loaded()  # Optional cache; generated bytes are unchanged.
+            self.assertEqual(self.render.call_count, 2)
+            self.render.reset_mock()
+            schemes.ensure_schemes([self.light, self.dark])
+            self.assertEqual([c.args[1] for c in self.render.call_args_list], [self.light])
+        self.assertNotIn('Light', schemes._verified)
