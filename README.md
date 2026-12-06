@@ -514,10 +514,28 @@ Available keys are `file`, `directory`, `file_stats`, `directory_stats`, `hidden
 `"modified": "scope(markup.changed)"`. Sublime resolves the scope normally,
 using the default foreground if no rule matches.
 
-Refer [package settings](dired.sublime-settings) but generally each
-`foreground`, `background` and `font_style` inherits independently: a named
-override wins over `"*"`, then the default. A string instead of a style object
-is shorthand for `foreground`.
+An omitted `foreground`, `background` or `font_style` inherits from `"*"`,
+then from FileBrowser's default for the role. A string instead of a style
+object is shorthand for `foreground`.
+
+Set a property to `null` to leave it to the color scheme instead of inheriting.
+For example, `"marked": {"background": null}` omits the generated background
+but keeps the marked foreground. Set a whole role to `null` to omit all its
+properties. A named scheme can still supply individual properties above a
+shared `null`:
+
+```json
+{
+    "dired_color_overrides": {
+        "*": { "modified": null },
+        "Breakers": { "modified": "#f80" }
+    }
+}
+```
+
+This generates only a foreground for modified entries in Breakers and no
+modified rule in other schemes. The modified region is still drawn; `null`
+changes only the generated style.
 
 Both color fields accept Sublime color scheme values such as `#f80`,
 `var(--greenish)` or `color(scope(markup.changed) blend(background() 50%))`.

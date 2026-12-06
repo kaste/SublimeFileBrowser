@@ -22,18 +22,54 @@ class ListingRulesTest(unittest.TestCase):
         shared = {'marked': {'background': '#fff', 'font_style': 'bold'}}
         named = {'marked': {'foreground': '#123', 'background': None}}
         rules = listing_rules(PALETTE, {}, [shared, named])
-        for rule in rules:
-            if rule['name'] == 'FileBrowser: marked':
-                self.assertEqual(rule['foreground'], '#123')
-                self.assertEqual(rule['background'], '#fff')
-                self.assertEqual(rule['font_style'], 'bold')
+        marked = [r for r in rules if r['name'] == 'FileBrowser: marked']
+        self.assertEqual(len(marked), 2)
+        for rule in marked:
+            self.assertEqual(rule['foreground'], '#123')
+            self.assertNotIn('background', rule)
+            self.assertEqual(rule['font_style'], 'bold')
+
+    def test_role_null_blocks_defaults_but_named_properties_still_apply(self):
+        shared = {'hint': None, 'modified': None, 'cut': '#f80'}
+        named = {'hint': '#123', 'modified': {'background': '#fff'}, 'cut': None}
+        rules = listing_rules(PALETTE, {}, [shared, named])
+        styles = {r['name']: {k: v for k, v in r.items() if k not in ('name', 'scope')}
+                  for r in rules}
+        self.assertEqual(styles['FileBrowser: hint'], {'foreground': '#123'})
+        self.assertEqual(styles['FileBrowser: modified'], {'background': '#fff'})
+        self.assertNotIn('FileBrowser: cut', styles)
+
+    def test_omitting_each_property_leaves_no_empty_rule(self):
+        overrides = {'hint': {'foreground': None, 'font_style': None}}
+        rules = listing_rules(PALETTE, {}, [overrides])
+        self.assertNotIn('FileBrowser: hint', [r['name'] for r in rules])
+
+    def test_derived_colors_survive_omitted_foregrounds(self):
+        overrides = {'file': {'foreground': None}, 'directory': None,
+                     'symbol': None, 'rename': None}
+        ink, paper = PALETTE['foreground'], PALETTE['background']
+        rules = listing_rules(PALETTE, {}, [overrides], name_inks={'directory': '#acf'})
+
+        def style(scope):
+            rule, = (r for r in rules if sublime.score_selector(scope, r['scope']))
+            return rule
+
+        for kind, color in [('file', ink), ('directory', '#acf')]:
+            self.assertEqual(style('dired.marked.' + kind)['background'], color)
+            self.assertEqual(style('dired.cut.' + kind)['foreground'],
+                             'color({} blend({} 70%))'.format(color, paper))
+        stats, = (r for r in rules if r['name'] == 'FileBrowser: file_stats')
+        self.assertEqual(stats['foreground'], 'color({} blend({} 60%))'.format(ink, paper))
+        self.assertEqual(style('dired.renamed')['background'], ink)
+        self.assertEqual(style('dired.copied')['foreground'],
+                         'color({} blend(color(#acf blend(#fff 55%)) 40%))'.format(ink))
 
     def test_modified_uses_gutter_then_resolved_yellowish(self):
         for gutter, overrides, expected in [
             ({}, {}, '#f9ae58'),
             ({'line_diff_modified': '#3ae9'}, {}, '#3ae9'),
             ({'line_diff_modified': 'var(diff)'}, {'modified': '#f80'}, '#f80'),
-            ({'line_diff_modified': 'var(diff)'}, {'modified': None}, 'var(diff)'),
+            ({'line_diff_modified': 'var(diff)'}, {'modified': {}}, 'var(diff)'),
         ]:
             self.assertEqual(self.style('modified', gutter, overrides)['foreground'], expected)
 
