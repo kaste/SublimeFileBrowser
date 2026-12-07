@@ -32,7 +32,8 @@ class SchemeGeneratorTest(DeferrableViewTestCase):
     def test_refreshed_dired_view_respects_a_buffer_scheme_override(self):
         view = create_dired_view(self.window)
         self.addCleanup(view.close)
-        with tempfile.TemporaryDirectory() as directory:
+        # A Git status process can keep its working directory locked on Windows.
+        with patch('FileBrowser.dired_misc.CallVCS'), tempfile.TemporaryDirectory() as directory:
             retarget_dired_view(view, directory)
             settings = view.settings()
             override = next(name + schemes.EXTENSION for name in ('Celeste', 'Mariana')
