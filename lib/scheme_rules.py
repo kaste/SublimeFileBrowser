@@ -1,4 +1,5 @@
 """Build fallback color scheme rules for dired views."""
+from __future__ import annotations
 
 import re
 
@@ -11,12 +12,12 @@ def compute_scheme_rules(
     palette, gutter, layers, punctuation_base='text punctuation', *,
     displayed_style=None, scope_foreground=None, scheme_styles_region=None,
     highlight_visibility=True,
-):
+) -> list[dict[str, str]]:
     paper, ink = palette['background'], palette['foreground']
     light = brightness(paper) > brightness(ink)
     green, blue = palette['greenish'], palette['bluish']
     surface = adjacent_background(paper)
-    rules = []
+    rules: list[dict[str, str]] = []
 
     def rule(role, selector, foreground, region_background=None, font_style=None, *,
              displayed_scope=None):
@@ -86,8 +87,8 @@ def compute_scheme_rules(
     return rules
 
 
-def style_overrides(role, layers, paper, scope_foreground, *, region):
-    properties = {}
+def style_overrides(role, layers, paper, scope_foreground, *, region) -> dict[str, str | None]:
+    properties: dict[str, str | None] = {}
     for layer in layers:
         if role not in layer:
             continue
@@ -113,32 +114,33 @@ def style_overrides(role, layers, paper, scope_foreground, *, region):
         return paper if match[1] is None else scope_foreground(match[1].strip())
 
     for key in ('foreground', 'background'):
-        if properties.get(key) is None:
+        value = properties.get(key)
+        if value is None:
             continue
-        if region and key == 'background' and properties[key] == 'background()':
+        if region and key == 'background' and value == 'background()':
             properties[key] = adjacent_background(paper)
         else:
-            properties[key] = SCHEME_SAMPLE.sub(sample, properties[key])
+            properties[key] = SCHEME_SAMPLE.sub(sample, value)
     return properties
 
 
-def adjacent_background(paper):
+def adjacent_background(paper: str) -> str:
     # add_regions draws the foreground as a fill on the exact view background.
     return paper[:5] + '{:02x}'.format(int(paper[5:7], 16) ^ 1) + paper[7:]
 
 
-def fallback(base, target):
+def fallback(base: str, target: str) -> str:
     # A - (A - B) matches A AND B, but only A contributes to Sublime's
     # selector score. Thus even a rule in the *base* tmTheme wins over our
     # later extension: e.g. item.modified.dired scores higher than item.
     return '{} - ({} - {})'.format(base, base, target)
 
 
-def mix(first, second, first_percent):
+def mix(first: str, second: str, first_percent: float) -> str:
     # Operands can themselves be color() or var() expressions from an override.
     return 'color({} blend({} {:g}%))'.format(first, second, first_percent)
 
 
-def brightness(color):
+def brightness(color: str) -> float:
     r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
     return .2126 * r + .7152 * g + .0722 * b
