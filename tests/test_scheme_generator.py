@@ -682,8 +682,8 @@ class SchemeGeneratorCacheTest(unittest.TestCase):
         self.light = 'Light' + schemes.EXTENSION
         self.dark = 'Dark' + schemes.EXTENSION
         self.other = 'Other' + schemes.EXTENSION
-        self.stamps = dict.fromkeys((self.light, self.dark, self.other), 'original')
-        self.stamp = Mock(side_effect=lambda s, package: self.stamps[s])
+        self.fingerprints = dict.fromkeys((self.light, self.dark, self.other), 'original')
+        self.fingerprint = Mock(side_effect=lambda s, package: self.fingerprints[s])
         self.schedule = Mock()
         self.base = Mock(return_value=True)
         self.render = Mock(return_value=schemes.HEADER + '{}')
@@ -698,7 +698,8 @@ class SchemeGeneratorCacheTest(unittest.TestCase):
         for p in (patch.multiple(schemes, _enabled=True, _verified={}, _pending={},
                                  _used={}, _restored={}, _defaults=(), _overrides=None,
                                  _highlight_visibility=True, render=self.render,
-                                 has_base_scheme=self.base, scheme_input_stamp=self.stamp,
+                                 has_base_scheme=self.base,
+                                 fingerprint_source=self.fingerprint,
                                  dired_views=lambda: [self.view],
                                  output_directory=lambda: self.output,
                                  manifest_path=lambda: self.manifest),
@@ -710,7 +711,7 @@ class SchemeGeneratorCacheTest(unittest.TestCase):
     def test_startup_prewarms_unique_defaults_and_views_then_reuses_only_verified_outputs(self):
         schemes.plugin_loaded()
         self.assertEqual(self.render.call_count, 2)
-        self.assertEqual(self.stamp.call_count, 2)
+        self.assertEqual(self.fingerprint.call_count, 2)
         schemes.ensure_schemes([self.other])  # Not configured after restart.
         schemes.plugin_unloaded()
         self.base.reset_mock()
@@ -736,41 +737,41 @@ class SchemeGeneratorCacheTest(unittest.TestCase):
         views = [SimpleNamespace(id=lambda i=i: i, settings=self.view.settings) for i in range(5)]
         with patch.object(schemes, 'dired_views', return_value=views):
             schemes.plugin_loaded()
-            self.assertEqual(self.stamp.call_count, 2)  # Unique auto pair across all five.
-            self.stamp.reset_mock()
+            self.assertEqual(self.fingerprint.call_count, 2)  # Unique auto pair across all five.
+            self.fingerprint.reset_mock()
             watchers = [schemes.DiredSchemeWatcher(v) for v in views[:-1]]
-            self.stamp.assert_not_called()
+            self.fingerprint.assert_not_called()
             watchers[0].on_activated()
-            self.assertEqual(self.stamp.call_count, 2)
+            self.assertEqual(self.fingerprint.call_count, 2)
 
             self.settings['dark_color_scheme'] = self.other  # Changed before attachment.
-            self.stamp.reset_mock()
+            self.fingerprint.reset_mock()
             schemes.DiredSchemeWatcher(views[-1])
-            self.assertCountEqual([c.args[0] for c in self.stamp.call_args_list],
+            self.assertCountEqual([c.args[0] for c in self.fingerprint.call_args_list],
                                   [self.light, self.other])
 
     def test_syntax_acquisition_and_activation_recheck_only_current_auto_pair(self):
         self.prefs['color_scheme'] = self.other
         schemes.plugin_loaded()
         schemes._used[1].add(self.other)
-        self.stamps[self.dark] = 'external edit'
-        self.stamps[self.other] = 'also changed'
-        self.stamp.reset_mock()
+        self.fingerprints[self.dark] = 'external edit'
+        self.fingerprints[self.other] = 'also changed'
+        self.fingerprint.reset_mock()
         self.render.reset_mock()
         output_time = (self.output / self.dark).stat().st_mtime_ns
 
         new_view = SimpleNamespace(id=lambda: 2, settings=self.view.settings)
         watcher = schemes.DiredSchemeWatcher(new_view)
         self.render.assert_not_called()
-        self.assertCountEqual([c.args[0] for c in self.stamp.call_args_list],
+        self.assertCountEqual([c.args[0] for c in self.fingerprint.call_args_list],
                               [self.light, self.dark])
         self.schedule.call_args.args[0]()
         self.assertEqual([c.args[1] for c in self.render.call_args_list], [self.dark])
-        self.stamp.reset_mock()
+        self.fingerprint.reset_mock()
         self.render.reset_mock()
-        self.stamps[self.light] = 'edited before activation'
+        self.fingerprints[self.light] = 'edited before activation'
         watcher.on_activated()
-        self.assertCountEqual([c.args[0] for c in self.stamp.call_args_list],
+        self.assertCountEqual([c.args[0] for c in self.fingerprint.call_args_list],
                               [self.light, self.dark])
         self.render.assert_not_called()
         self.schedule.call_args.args[0]()
@@ -782,12 +783,12 @@ class SchemeGeneratorCacheTest(unittest.TestCase):
             write.assert_not_called()
         self.assertEqual(self.render.call_count, 1)
 
-        self.stamp.reset_mock()
+        self.fingerprint.reset_mock()
         watcher.on_settings_changed()
-        self.stamp.assert_not_called()
+        self.fingerprint.assert_not_called()
         self.settings['color_scheme'] = self.other  # Return to a warm preview.
         watcher.on_settings_changed()
-        self.stamp.assert_called_once_with(self.other, 'FileBrowser')
+        self.fingerprint.assert_called_once_with(self.other, 'FileBrowser')
         self.schedule.call_args.args[0]()
         self.assertEqual(self.render.call_args.args[1], self.other)
 
@@ -797,14 +798,14 @@ class SchemeGeneratorCacheTest(unittest.TestCase):
         watcher = schemes.DiredSchemeWatcher(self.view)
         self.render.reset_mock()
         self.base.reset_mock()
-        self.stamps[self.dark] = 'first edit'
+        self.fingerprints[self.dark] = 'first edit'
         watcher.on_activated()
         watcher.on_activated()
         self.assertEqual(self.schedule.call_count, 1)
         confirm, delay = self.schedule.call_args.args
         self.assertEqual(delay, 300)
 
-        self.stamps[self.dark] = 'second edit without another activation'
+        self.fingerprints[self.dark] = 'second edit without another activation'
         confirm()
         self.assertEqual(self.schedule.call_count, 2)
         self.base.assert_not_called()
@@ -835,7 +836,7 @@ class SchemeGeneratorCacheTest(unittest.TestCase):
 
         schemes.plugin_unloaded()
         self.prefs['dired_highlight_hidden_and_excluded'] = False
-        self.stamps[self.light] = None
+        self.fingerprints[self.light] = None
         self.render.reset_mock()
         with patch.object(schemes, 'write_atomic', side_effect=PermissionError):
             schemes.plugin_loaded()  # Optional cache; generated bytes are unchanged.
