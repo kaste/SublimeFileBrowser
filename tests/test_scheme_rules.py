@@ -2,10 +2,10 @@ import unittest
 
 import sublime
 
-from FileBrowser.lib.listing_colors import listing_rules
+from FileBrowser.lib.scheme_rules import compute_scheme_rules
 
 
-class ListingRulesTest(unittest.TestCase):
+class SchemeRulesTest(unittest.TestCase):
     def test_background_sample_depends_on_field_and_region(self):
         style = {'foreground': 'background()', 'background': 'background()'}
         syntax = self.style('directory', overrides={'directory': style})
@@ -21,7 +21,7 @@ class ListingRulesTest(unittest.TestCase):
     def test_partial_styles_cascade_per_property(self):
         shared = {'marked': {'background': '#fff', 'font_style': 'bold'}}
         named = {'marked': {'foreground': '#123', 'background': None}}
-        rules = listing_rules(PALETTE, {}, [shared, named])
+        rules = compute_scheme_rules(PALETTE, {}, [shared, named])
         marked = [r for r in rules if r['name'] == 'FileBrowser: marked']
         self.assertEqual(len(marked), 2)
         for rule in marked:
@@ -32,7 +32,7 @@ class ListingRulesTest(unittest.TestCase):
     def test_role_null_blocks_defaults_but_named_properties_still_apply(self):
         shared = {'hint': None, 'modified': None, 'cut': '#f80'}
         named = {'hint': '#123', 'modified': {'background': '#fff'}, 'cut': None}
-        rules = listing_rules(PALETTE, {}, [shared, named])
+        rules = compute_scheme_rules(PALETTE, {}, [shared, named])
         styles = {r['name']: {k: v for k, v in r.items() if k not in ('name', 'scope')}
                   for r in rules}
         self.assertEqual(styles['FileBrowser: hint'], {'foreground': '#123'})
@@ -41,7 +41,7 @@ class ListingRulesTest(unittest.TestCase):
 
     def test_omitting_each_property_leaves_no_empty_rule(self):
         overrides = {'hint': {'foreground': None, 'font_style': None}}
-        rules = listing_rules(PALETTE, {}, [overrides])
+        rules = compute_scheme_rules(PALETTE, {}, [overrides])
         self.assertNotIn('FileBrowser: hint', [r['name'] for r in rules])
 
     def test_derived_colors_survive_omitted_foregrounds(self):
@@ -53,7 +53,7 @@ class ListingRulesTest(unittest.TestCase):
             self.assertNotIn('foreground', style)
             return {'foreground': '#acf'} if 'string.name.directory' in scope else {}
 
-        rules = listing_rules(PALETTE, {}, [overrides], displayed_style=displayed)
+        rules = compute_scheme_rules(PALETTE, {}, [overrides], displayed_style=displayed)
 
         def style(scope):
             rule, = (r for r in rules if sublime.score_selector(scope, r['scope']))
@@ -82,7 +82,7 @@ class ListingRulesTest(unittest.TestCase):
         scope = 'item.colorblind.dired'
 
         def matching(layers, **kwargs):
-            return [r for r in listing_rules(PALETTE, {}, layers, **kwargs)
+            return [r for r in compute_scheme_rules(PALETTE, {}, layers, **kwargs)
                     if sublime.score_selector(scope, r['scope'])]
 
         default, = matching([])
@@ -95,7 +95,7 @@ class ListingRulesTest(unittest.TestCase):
         self.assertFalse(matching(overrides, scheme_styles_region=lambda s: s == scope))
 
     def test_mark_inverts_entry_ink_and_cut_retains_its_hue(self):
-        rules = listing_rules(PALETTE, {}, [{'file': '#6b8', 'directory': '#6bf'}])
+        rules = compute_scheme_rules(PALETTE, {}, [{'file': '#6b8', 'directory': '#6bf'}])
         for kind, name in [('file', '#6b8'), ('directory', '#6bf')]:
             mark = 'dired.marked.' + kind
             marked, = (r for r in rules if sublime.score_selector(mark, r['scope']))
@@ -130,7 +130,7 @@ class ListingRulesTest(unittest.TestCase):
         self.assertEqual(self.style('hint', overrides={'hint': {'font_style': ''}})['font_style'], '')
 
     def style(self, role, gutter=None, overrides=None):
-        rules = listing_rules(PALETTE, gutter or {}, [overrides or {}])
+        rules = compute_scheme_rules(PALETTE, gutter or {}, [overrides or {}])
         return next(r for r in rules if r['name'] == 'FileBrowser: ' + role)
 
 
