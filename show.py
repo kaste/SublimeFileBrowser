@@ -5,7 +5,7 @@ import sublime
 from .lib.utils import directory_key
 from .sidebar_excludes import project_root_for_path, resolve_project_root
 from .common import (
-    BROWSE_SYNTAX, DiredBaseCommand, first, set_proper_scheme, calc_width, get_group,
+    BROWSE_SYNTAX, DiredBaseCommand, first, calc_width, get_group,
     history_push
 )
 
@@ -16,7 +16,6 @@ def create_dired_view(window: sublime.Window) -> sublime.View:
     dired_settings = sublime.load_settings('dired.sublime-settings')
     if not dired_settings.get('dired_enable_stock_sublime_history', False):
         view.settings().set('is_widget', True)
-    view.settings().add_on_change('color_scheme', lambda: set_proper_scheme(view))
     view.set_syntax_file(BROWSE_SYNTAX)
     view.set_scratch(True)
     return view

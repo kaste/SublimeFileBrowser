@@ -1,7 +1,7 @@
 import sublime
 from unittesting import DeferrableViewTestCase
 
-from FileBrowser import listing_color_schemes as schemes
+from FileBrowser import scheme_generator as schemes
 from FileBrowser.common import BROWSE_SYNTAX, RENAME_SYNTAX
 
 
@@ -24,9 +24,9 @@ class DiredSyntaxTest(DeferrableViewTestCase):
         for text in ('d', 'e <f>'):
             self.assertScope(text, 'text.dired.rename string.name.file.dired')
 
-    def test_rename_views_take_the_listing_colors(self):
+    def test_rename_mode_is_a_dired_view(self):
         self.view.assign_syntax(RENAME_SYNTAX)
-        self.assertTrue(schemes.is_listing(self.view.settings()))
+        self.assertTrue(schemes.is_dired_view(self.view.settings()))
 
     def show(self, *rows):
         self.view.run_command('append', {'characters': '\n'.join(rows)})

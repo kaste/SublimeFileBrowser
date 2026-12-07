@@ -477,8 +477,9 @@ Disabling auto-refresh disables this fallback too.
 
 The dired view uses your active color scheme, and roughly derives colors
 from `--greenish` and `--blueish` and `line_diff_modified/--yellowish`.
-Stats are a quieter version of the file or directory color. Marked items
-reverse their name color and background; cut items fade. And so on.
+Stats are a quieter version of the file or directory color. By default, marked
+items use the editor background as their text color and the displayed name’s
+foreground as their background. Cut items fade.
 
 You can customize these colors by editing you scheme and/or by using the
 dired settings.  Generally, scheme wins over settings.
@@ -514,19 +515,37 @@ Available keys are `file`, `directory`, `file_stats`, `directory_stats`, `hidden
 `"modified": "scope(markup.changed)"`. Sublime resolves the scope normally,
 using the default foreground if no rule matches.
 
-Refer [package settings](dired.sublime-settings) but generally each
-`foreground`, `background` and `font_style` inherits independently: a named
-override wins over `"*"`, then the default. A string instead of a style object
-is shorthand for `foreground`.
+An omitted `foreground`, `background` or `font_style` inherits from `"*"`,
+then from FileBrowser's default for the role. A string instead of a style
+object is shorthand for `foreground`.
+
+Set a property to `null` to leave it to the color scheme instead of inheriting.
+For example, `"marked": {"background": null}` omits the generated background
+but keeps the marked foreground. Set a whole role to `null` to omit all its
+properties. A named scheme can still supply individual properties above a
+shared `null`:
+
+```json
+{
+    "dired_color_overrides": {
+        "*": { "modified": null },
+        "Breakers": { "modified": "#f80" }
+    }
+}
+```
+
+This generates only a foreground for modified entries in Breakers and no
+modified rule in other schemes. The modified region is still drawn; `null`
+changes only the generated style.
 
 Both color fields accept Sublime color scheme values such as `#f80`,
-`var (--greenish)` or `color(scope(markup.changed) blend(background() 50%))`.
+`var(--greenish)` or `color(scope(markup.changed) blend(background() 50%))`.
 FileBrowser substitutes the sampled scope foreground and editor background;
 Sublime evaluates the expression. Only when a region’s entire `background`
 value is `background()` does FileBrowser use the nearest distinct color, so
 Sublime draws the foreground as ink instead of a fill. E.g. to mark entries
 with editor background ink on white, use
-`"marked": {"foreground": "background ()", "background": "#fff"}`.
+`"marked": {"foreground": "background()", "background": "#fff"}`.
 
 FileBrowser generates `Packages/User/FileBrowser/<scheme>.sublime-color-scheme`
 for the schemes used by open dired views, including both schemes when using
