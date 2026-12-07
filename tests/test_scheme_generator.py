@@ -9,11 +9,11 @@ from unittest.mock import Mock, patch
 import sublime
 from unittesting import DeferrableViewTestCase
 
-from FileBrowser import listing_color_schemes as schemes
+from FileBrowser import scheme_generator as schemes
 from FileBrowser.show import create_dired_view, retarget_dired_view
 
 
-class ListingSchemeTest(DeferrableViewTestCase):
+class SchemeGeneratorTest(DeferrableViewTestCase):
     def test_jump_list_inherits_the_editor_scheme_and_keeps_an_override_on_reuse(self):
         editor = self.window.new_file()
         self.addCleanup(editor.close)
@@ -41,7 +41,7 @@ class ListingSchemeTest(DeferrableViewTestCase):
             yield 0  # Let view settings listeners run.
             self.assertEqual(settings.get('color_scheme'), override)
 
-    def test_open_listings_drive_generation_and_follow_project_changes(self):
+    def test_open_dired_views_drive_generation_and_follow_project_changes(self):
         light = 'Celeste' + schemes.EXTENSION
         dark = 'Mariana' + schemes.EXTENSION
         other = 'Breakers' + schemes.EXTENSION
@@ -104,7 +104,7 @@ class ListingSchemeTest(DeferrableViewTestCase):
             watcher = SimpleNamespace(view=SimpleNamespace(settings=lambda: settings))
             with patch.multiple(schemes, _verified={}, _pending={}, _used={1: {source}},
                                 output_directory=lambda: Path(output), write_manifest=Mock()):
-                activate = schemes.ListingSchemeWatcher.on_activated
+                activate = schemes.DiredSchemeWatcher.on_activated
                 activate(watcher)
                 self.assertEqual(generated_ink(), '#010203')
                 change_color('#abcdef', '\n')  # Distinct size even on coarse filesystems.
@@ -147,7 +147,7 @@ class ListingSchemeTest(DeferrableViewTestCase):
                                 _defaults=(late,), _used=used,
                                 _overrides=None, _highlight_visibility=True,
                                 output_directory=lambda: Path(output), write_manifest=Mock()):
-                activate = schemes.ListingSchemeWatcher.on_activated
+                activate = schemes.DiredSchemeWatcher.on_activated
                 activate(z)
                 self.assertEqual(generated_ink(), colors[1])
                 activate(a)  # The lexically first path was requested last.
@@ -165,7 +165,7 @@ class ListingSchemeTest(DeferrableViewTestCase):
                 yield lambda: name not in schemes._pending
                 self.assertEqual(generated_ink(), colors[0])
 
-                schemes.ListingSchemeWatcher.on_close(a)
+                schemes.DiredSchemeWatcher.on_close(a)
                 yield lambda: generated_ink() == colors[1]
                 self.assertNotIn(early, schemes._requested)
 
@@ -504,7 +504,7 @@ class SchemeFilesTest(unittest.TestCase):
             for name in ('Mariana', 'Breakers', 'Mariana'):
                 settings['color_scheme'] = name + schemes.EXTENSION
                 for watcher in watchers:
-                    schemes.ListingSchemeWatcher.on_settings_changed(watcher)
+                    schemes.DiredSchemeWatcher.on_settings_changed(watcher)
 
             self.assertEqual(render.call_count, 2)
             self.assertEqual(len(schemes._used), 4)
@@ -671,7 +671,7 @@ class SchemeFilesTest(unittest.TestCase):
             self.assertEqual(list(root.iterdir()), [foreign])
 
 
-class ListingSchemeCacheTest(unittest.TestCase):
+class SchemeGeneratorCacheTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -698,7 +698,7 @@ class ListingSchemeCacheTest(unittest.TestCase):
                                  _used={}, _restored={}, _defaults=(), _overrides=None,
                                  _highlight_visibility=True, render=self.render,
                                  has_base_scheme=self.base, scheme_input_stamp=self.stamp,
-                                 listing_views=lambda: [self.view],
+                                 dired_views=lambda: [self.view],
                                  output_directory=lambda: self.output,
                                  manifest_path=lambda: self.manifest),
                   patch.multiple(schemes.sublime, load_settings=lambda n: prefs,
@@ -733,18 +733,18 @@ class ListingSchemeCacheTest(unittest.TestCase):
 
     def test_restored_listeners_skip_only_their_unchanged_startup_tuple(self):
         views = [SimpleNamespace(id=lambda i=i: i, settings=self.view.settings) for i in range(5)]
-        with patch.object(schemes, 'listing_views', return_value=views):
+        with patch.object(schemes, 'dired_views', return_value=views):
             schemes.plugin_loaded()
             self.assertEqual(self.stamp.call_count, 2)  # Unique auto pair across all five.
             self.stamp.reset_mock()
-            watchers = [schemes.ListingSchemeWatcher(v) for v in views[:-1]]
+            watchers = [schemes.DiredSchemeWatcher(v) for v in views[:-1]]
             self.stamp.assert_not_called()
             watchers[0].on_activated()
             self.assertEqual(self.stamp.call_count, 2)
 
             self.settings['dark_color_scheme'] = self.other  # Changed before attachment.
             self.stamp.reset_mock()
-            schemes.ListingSchemeWatcher(views[-1])
+            schemes.DiredSchemeWatcher(views[-1])
             self.assertCountEqual([c.args[0] for c in self.stamp.call_args_list],
                                   [self.light, self.other])
 
@@ -759,7 +759,7 @@ class ListingSchemeCacheTest(unittest.TestCase):
         output_time = (self.output / self.dark).stat().st_mtime_ns
 
         new_view = SimpleNamespace(id=lambda: 2, settings=self.view.settings)
-        watcher = schemes.ListingSchemeWatcher(new_view)
+        watcher = schemes.DiredSchemeWatcher(new_view)
         self.render.assert_not_called()
         self.assertCountEqual([c.args[0] for c in self.stamp.call_args_list],
                               [self.light, self.dark])
@@ -793,7 +793,7 @@ class ListingSchemeCacheTest(unittest.TestCase):
     def test_changed_again_restarts_delay_and_close_does_not_resurrect_a_preview(self):
         schemes.plugin_loaded()
         self.schedule.assert_not_called()
-        watcher = schemes.ListingSchemeWatcher(self.view)
+        watcher = schemes.DiredSchemeWatcher(self.view)
         self.render.reset_mock()
         self.base.reset_mock()
         self.stamps[self.dark] = 'first edit'

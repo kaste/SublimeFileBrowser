@@ -1,5 +1,4 @@
-"""Build fallback color scheme rules for directory listings."""
-from __future__ import annotations
+"""Build fallback color scheme rules for dired views."""
 
 import re
 
@@ -8,9 +7,11 @@ STYLE_PROPERTIES = ('foreground', 'background', 'font_style')
 SCHEME_SAMPLE = re.compile(r'(?<![\w.-])(?:scope\(([^()]*)\)|background\(\))')
 
 
-def listing_rules(palette, gutter, layers, punctuation_base='text punctuation', *,
-                  displayed_style=None, scope_foreground=None, scheme_styles_region=None,
-                  highlight_visibility=True):
+def compute_scheme_rules(
+    palette, gutter, layers, punctuation_base='text punctuation', *,
+    displayed_style=None, scope_foreground=None, scheme_styles_region=None,
+    highlight_visibility=True,
+):
     paper, ink = palette['background'], palette['foreground']
     light = brightness(paper) > brightness(ink)
     green, blue = palette['greenish'], palette['bluish']
