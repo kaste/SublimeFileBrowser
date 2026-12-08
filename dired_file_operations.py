@@ -22,7 +22,7 @@ from .lib.common import (
     NT, PARENT_SYM, RENAME_SYNTAX)
 from .lib.rename import (
     RenameMove, no_replace_rename_available, plan_renames, rename_no_replace)
-from . import prompt
+from .lib import prompt
 from .lib.busy_spinner import busy_indicator
 
 if NT:

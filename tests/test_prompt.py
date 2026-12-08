@@ -3,7 +3,8 @@ import tempfile
 
 from unittesting import DeferrableViewTestCase
 
-from FileBrowser.prompt import dired_prompt, map_window_to_ctx, PromptContext, start
+from FileBrowser.lib.prompt import map_window_to_ctx, PromptContext, start
+from FileBrowser.prompt import dired_prompt
 
 
 class DirectoryPromptTest(DeferrableViewTestCase):
