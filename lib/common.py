@@ -16,7 +16,7 @@ from typing_extensions import TypeAlias
 import sublime
 from sublime import Region
 
-from .. import status
+from . import status
 from .utils import directory_key
 from .sidebar_excludes import SidebarExcludes
 

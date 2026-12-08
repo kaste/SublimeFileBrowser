@@ -7,7 +7,8 @@ from unittest import TestCase, mock
 import sublime
 from unittesting import DeferrableViewTestCase
 
-from FileBrowser import dired_file_operations, status
+from FileBrowser import dired_file_operations
+from FileBrowser.lib import status
 from FileBrowser.lib.show import retarget_dired_view
 
 
