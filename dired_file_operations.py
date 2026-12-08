@@ -23,7 +23,7 @@ from .lib.common import (
     NT, PARENT_SYM, RENAME_SYNTAX)
 from .lib.rename import (
     RenameMove, no_replace_rename_available, plan_renames, rename_no_replace)
-from .lib import prompt
+from .lib.prompt import prompt_for_directory
 from .lib.busy_spinner import busy_indicator
 
 if NT:
@@ -667,7 +667,10 @@ class dired_paste_files_to(TextCommand, DiredBaseCommand):
         window = self.view.window() or sublime.active_window()
         emit_event('ignore_view', self.view.id())
         self.clipboard_sequence = clipboard_sequence
-        prompt.start(msg, window, path, self.initfo, sources_move, sources_copy)
+        prompt_for_directory(
+            window, msg, path,
+            lambda destination: self.initfo(destination, sources_move, sources_copy),
+        )
 
     def initfo(self, destination, move, copy):
         if NT:

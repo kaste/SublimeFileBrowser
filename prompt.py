@@ -1,54 +1,12 @@
-#!/usr/bin/python
-# -*- coding: utf-8 -*-
-
 import os
 from os.path import join, expanduser
 
 import sublime
 from sublime import Region
-from sublime_plugin import TextCommand, WindowCommand
+from sublime_plugin import TextCommand
 
 from .lib.common import DiredBaseCommand
-from .lib.prompt import map_window_to_ctx
-
-NT = sublime.platform() == 'windows'
-
-
-def isdir(u):
-    '''alas, this is really silly'''
-    if NT and any(v for v in ('\\', '/') if v == u):
-        return False
-    else:
-        return os.path.isdir(u)
-
-
-def valid(value):
-    if not isdir(value):
-        sublime.error_message('FileBrowser:\n\nDirectory doesn’t exist:\n%s' % value)
-        return False
-    else:
-        return True
-
-
-def plugin_unloaded():
-    map_window_to_ctx.clear()
-
-
-class dired_prompt(WindowCommand):
-    """
-    An internal-only command that separates prompt handling from external commands since each
-    tab completion requires another command.
-    A prompt context must already be registered in map_window_to_ctx when this is executed.
-    """
-    def run(self):
-        self.ctx = ctx = map_window_to_ctx[self.window.id()]
-        pv = self.window.show_input_panel(ctx.msg, ctx.path, self.on_done, None, None)
-        pv.settings().set('dired_prompt', True)
-
-    def on_done(self, value):
-        if not valid(value):
-            return self.window.run_command('dired_prompt')
-        self.ctx.callback(os.path.abspath(value), *self.ctx.args)
+from .lib.prompt import choose_directory_completion, is_directory, validate_directory
 
 
 class dired_complete(TextCommand, DiredBaseCommand):
@@ -56,10 +14,8 @@ class dired_complete(TextCommand, DiredBaseCommand):
     An internal command executed when the user has pressed Tab in our directory prompt.
     """
     def run(self, edit):
-        self.edit = edit
-        self.prompt_region = Region(0, self.view.size())
         content, path, prefix = self.get_content()
-        if not valid(path or content):
+        if not validate_directory(path or content):
             return
 
         completions, error = self.get_completions(path, prefix)
@@ -71,31 +27,20 @@ class dired_complete(TextCommand, DiredBaseCommand):
         new_content = self.get_new_content(path, prefix, completions)
 
         if new_content:
-            self.fill_prompt(new_content)
+            self.fill_prompt(edit, new_content)
         else:
-            self.completions = completions
-            self._path = path
-            self.w = self.view.window() or sublime.active_window()
-            return self.w.show_quick_panel(completions, self.on_done)
+            choose_directory_completion(self.view, path, completions)
 
-    def on_done(self, i):
-        if i < 0:
-            return
-        content = join(self._path, self.completions[i]) + os.sep
-        ctx = map_window_to_ctx.get(self.w.id())
-        ctx.path = content
-        self.w.run_command('dired_prompt')
-
-    def fill_prompt(self, new_content):
-        self.view.replace(self.edit, self.prompt_region, new_content)
+    def fill_prompt(self, edit, new_content):
+        self.view.replace(edit, Region(0, self.view.size()), new_content)
         eol = self.view.size()
         self.view.sel().clear()
         self.view.sel().add(Region(eol, eol))
         return
 
     def get_content(self):
-        content = expanduser(self.view.substr(self.prompt_region))
-        path, prefix = os.path.split(content) if not isdir(content) else (content, '')
+        content = expanduser(self.view.substr(Region(0, self.view.size())))
+        path, prefix = (content, '') if is_directory(content) else os.path.split(content)
         return (content, path, prefix)
 
     def get_completions(self, path, prefix):

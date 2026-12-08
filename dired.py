@@ -14,7 +14,8 @@ from .lib.common import (
     BROWSE_SYNTAX, COMPACT_SYNTAX, listings, sync_view_watches, filter_snapshots,
     path_error, is_windows_directory_link, display_path_separator, empty_note)
 from .lib.sidebar_excludes import project_root_for_path, resolve_project_root
-from .lib import prompt, watcher
+from .lib import watcher
+from .lib.prompt import prompt_for_directory
 from .lib.show import show, create_dired_view, focus_rename_mode, retarget_dired_view
 from .lib.jump_points import jump_names
 
@@ -124,7 +125,10 @@ class dired(WindowCommand):
             fpath = self._get_current_fpath()
             path = os.path.dirname(fpath) if fpath else self._fallback_path()
 
-        prompt.start('Directory:', self.window, path, self._show, single_pane, other_group)
+        prompt_for_directory(
+            self.window, 'Directory:', path,
+            lambda directory: self._show(directory, single_pane, other_group),
+        )
 
     def _get_current_fpath(self):
         view = self.window.active_view()
@@ -1303,7 +1307,7 @@ class dired_goto(TextCommand, DiredBaseCommand):
     Prompt for a new directory.
     """
     def run(self, edit):
-        prompt.start('Goto:', self.view.window(), self.path, self.goto)
+        prompt_for_directory(self.view.window(), 'Goto:', self.path, self.goto)
 
     def goto(self, path):
         show(self.view.window(), path, reuse_view=self.view, record_history=True,

@@ -1,26 +1,64 @@
 import os
-from os.path import expanduser
+from functools import partial
+from weakref import WeakValueDictionary
+
+import sublime
 
 
-map_window_to_ctx = {}
+# The input panel's submit callback owns the prompt. Tab can find it by panel
+# id, without keeping the caller's callback alive after the panel is closed.
+_prompts = WeakValueDictionary()
 
 
-def start(msg, window, path, callback, *args):
-    """
-    Starts the prompting process.
-    """
-    if not (path.endswith(os.sep) or path == os.sep):
-        path += os.sep
-    path = expanduser(path)
-    map_window_to_ctx[window.id()] = PromptContext(msg, path, callback, *args)
-    window.run_command('dired_prompt')
+def prompt_for_directory(window, message, initial_path, on_done):
+    """Ask for a directory and pass its absolute path to on_done."""
+    if not initial_path.endswith(os.sep):
+        initial_path += os.sep
+    _DirectoryPrompt(window, message, on_done).show(os.path.expanduser(initial_path))
 
 
-class PromptContext:
-    def __init__(self, msg, path, callback, *args):
-        self.msg = msg
-        # The path we are completing. This is updated as the user types, so it will be an
-        # invalid path at times.
-        self.path = path
-        self.callback = callback
-        self.args = args
+def choose_directory_completion(panel, directory, names):
+    prompt = _prompts.get(panel.id())
+    if prompt is None:
+        return
+
+    # The quick panel replaces the input panel. Keep this particular prompt
+    # alive until the user picks a name or dismisses the picker.
+    def selected(index):
+        if index >= 0:
+            prompt.show(os.path.join(directory, names[index], ''))
+
+    prompt.window.show_quick_panel(names, selected)
+
+
+class _DirectoryPrompt:
+    def __init__(self, window, message, on_done):
+        self.window = window
+        self.message = message
+        self.on_done = on_done
+
+    def show(self, path):
+        panel = self.window.show_input_panel(
+            self.message, path, partial(self.submit, path), None, None
+        )
+        panel.settings().set('dired_prompt', True)
+        _prompts[panel.id()] = self
+
+    def submit(self, previous_path, value):
+        if validate_directory(value):
+            self.on_done(os.path.abspath(value))
+        else:
+            self.show(previous_path)
+
+
+def validate_directory(path):
+    if is_directory(path):
+        return True
+    sublime.error_message('FileBrowser:\n\nDirectory doesn’t exist:\n%s' % path)
+    return False
+
+
+def is_directory(path):
+    if os.name == 'nt' and path in ('\\', '/'):
+        return False
+    return os.path.isdir(path)

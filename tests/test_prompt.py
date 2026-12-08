@@ -1,59 +1,68 @@
 import os
 import tempfile
+from unittest.mock import Mock, patch
 
+import sublime
 from unittesting import DeferrableViewTestCase
 
-from FileBrowser.lib.prompt import map_window_to_ctx, PromptContext, start
-from FileBrowser.prompt import dired_prompt
+from FileBrowser.lib.prompt import prompt_for_directory
 
 
 class DirectoryPromptTest(DeferrableViewTestCase):
-    def test_resolves_relative_directory_before_calling_back(self):
-        self.command.on_done('.')
+    def test_submit_passes_an_absolute_directory(self):
+        window = Mock()
+        done = Mock()
+        prompt_for_directory(window, 'Directory:', '.', done)
 
-        self.assertEqual(self.calls, [(os.path.abspath('.'), 'extra')])
+        message, path, submit, _, _ = window.show_input_panel.call_args.args
+        self.assertEqual((message, path), ('Directory:', '.' + os.sep))
+        submit('.')
+        done.assert_called_once_with(os.path.abspath('.'))
 
-    def test_preserves_absolute_directory(self):
+    def test_invalid_directory_retries_without_losing_the_callback(self):
+        window = Mock()
+        done = Mock()
         with tempfile.TemporaryDirectory() as root:
-            self.command.on_done(root)
+            prompt_for_directory(window, 'Goto:', root, done)
+            submit = window.show_input_panel.call_args.args[2]
+            with patch.object(sublime, 'error_message') as error:
+                submit(os.path.join(root, 'missing'))
+            error.assert_called_once()
+            done.assert_not_called()
 
-            self.assertEqual(self.calls, [(os.path.abspath(root), 'extra')])
+            self.assertEqual(window.show_input_panel.call_count, 2)
+            message, path, retry, _, _ = window.show_input_panel.call_args.args
+            self.assertEqual((message, path), ('Goto:', root + os.sep))
+            retry(root)
+            done.assert_called_once_with(root)
 
-    def test_starts_prompt_with_a_normalized_directory(self):
-        with tempfile.TemporaryDirectory() as root:
-            start('Directory:', self.window, root, self.command.ctx.callback, 'extra')
-            yield lambda: self.window.active_panel() == 'input'
-
-            ctx = map_window_to_ctx[self.window.id()]
-            self.assertEqual(ctx.msg, 'Directory:')
-            self.assertEqual(ctx.path, root + os.sep)
-            self.assertEqual(ctx.args, ('extra',))
-            self.assertEqual(self.calls, [])
-
-    def test_reopens_prompt_for_missing_directory(self):
-        self.assertNotEqual(self.window.active_panel(), 'input')
-        with tempfile.TemporaryDirectory() as root:
-            self.command.on_done(os.path.join(root, 'missing'))
-            yield lambda: self.window.active_panel() == 'input'
-
-            self.assertEqual(self.calls, [])
-            self.assertIs(map_window_to_ctx[self.window.id()], self.command.ctx)
-
-    def setUp(self):
-        super().setUp()
-        self.calls = []
-        self.command = dired_prompt(self.window)
-        self.command.ctx = PromptContext(
-            'Directory:', '.', lambda *args: self.calls.append(args), 'extra'
-        )
-        previous_ctx = map_window_to_ctx.get(self.window.id())
-        self.addCleanup(self.restore_context, previous_ctx)
+    def test_tab_picker_reopens_the_prompt_at_the_chosen_directory(self):
+        done = Mock()
         self.addCleanup(self.window.run_command, 'hide_panel', {'cancel': True})
-        self.window.run_command('hide_panel', {'cancel': True})
-        map_window_to_ctx[self.window.id()] = self.command.ctx
+        with tempfile.TemporaryDirectory() as root:
+            for name in ('one', 'two'):
+                os.mkdir(os.path.join(root, name))
 
-    def restore_context(self, previous_ctx):
-        if previous_ctx is None:
-            map_window_to_ctx.pop(self.window.id(), None)
-        else:
-            map_window_to_ctx[self.window.id()] = previous_ctx
+            panels = []
+            show_input_panel = self.window.show_input_panel
+
+            def open_panel(*args):
+                panels.append(show_input_panel(*args))
+                return panels[-1]
+
+            with patch.object(sublime.Window, 'show_quick_panel') as picker, \
+                    patch.object(sublime.Window, 'show_input_panel', side_effect=open_panel) as show:
+                prompt_for_directory(self.window, 'Directory:', root, done)
+                self.assertTrue(panels[-1].settings().get('dired_prompt'))
+                panels[-1].run_command('dired_complete')
+                choices, select = picker.call_args.args
+                self.assertCountEqual(choices, ['one', 'two'])
+                self.window.run_command('hide_panel', {'cancel': True})
+                select(choices.index('two'))
+
+                chosen = os.path.join(root, 'two')
+                message, path, submit, _, _ = show.call_args.args
+                self.assertEqual((message, path), ('Directory:', chosen + os.sep))
+                done.assert_not_called()
+                submit(path)
+                done.assert_called_once_with(chosen)
