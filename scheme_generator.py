@@ -15,7 +15,7 @@ from xml.parsers.expat import ExpatError
 import sublime
 import sublime_plugin
 
-from .common import BROWSE_SYNTAX, COMPACT_SYNTAX, RENAME_SYNTAX
+from .lib.common import BROWSE_SYNTAX, COMPACT_SYNTAX, RENAME_SYNTAX
 from .lib.scheme_rules import compute_scheme_rules
 
 

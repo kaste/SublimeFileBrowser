@@ -10,7 +10,7 @@ import sublime
 from sublime import Region
 from sublime_plugin import EventListener, WindowCommand, TextCommand
 
-from .common import (
+from .lib.common import (
     DiredBaseCommand, ListingItem, calc_width, display_path, emit_event, get_group, hijack_window,
     history_replace, NT, PARENT_SYM, active_filter_query, filter_entries,
     BROWSE_SYNTAX, COMPACT_SYNTAX, listings, sync_view_watches, filter_snapshots,

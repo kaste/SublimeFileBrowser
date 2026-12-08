@@ -8,7 +8,7 @@ import sublime
 from sublime import Region
 from sublime_plugin import TextCommand, WindowCommand
 
-from .common import DiredBaseCommand
+from .lib.common import DiredBaseCommand
 
 NT = sublime.platform() == 'windows'
 map_window_to_ctx = {}

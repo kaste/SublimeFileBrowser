@@ -4,7 +4,7 @@ import tempfile
 import sublime
 from unittesting import DeferrableViewTestCase
 
-from FileBrowser.common import PARENT_SYM
+from FileBrowser.lib.common import PARENT_SYM
 from FileBrowser.lib.show import retarget_dired_view
 
 

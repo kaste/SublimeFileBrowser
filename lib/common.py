@@ -16,9 +16,9 @@ from typing_extensions import TypeAlias
 import sublime
 from sublime import Region
 
-from . import status
-from .lib.utils import directory_key
-from .lib.sidebar_excludes import SidebarExcludes
+from .. import status
+from .utils import directory_key
+from .sidebar_excludes import SidebarExcludes
 
 flatten = chain.from_iterable
 PLATFORM = sublime.platform()
@@ -202,7 +202,7 @@ def hijack_window():
 def emit_event(event_type: str, payload: object):
     '''Notify our filesystem observer about changes in our views'''
     # Look the observer up on each call, either module may have been reloaded since
-    fs_observer = sys.modules.get(f'{__package__}.0_dired_fs_observer')
+    fs_observer = sys.modules.get(f'{__package__.rpartition(".")[0]}.0_dired_fs_observer')
     observer = getattr(fs_observer, 'observer', None)
     if observer:
         observer.post(event_type, payload)
@@ -872,7 +872,7 @@ class DiredBaseCommand:
         if not window:
             return   # view has been closed already
 
-        from .lib.show import show
+        from .show import show
         show(
             window,
             entry['path'],

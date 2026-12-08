@@ -2,7 +2,7 @@ import sublime
 from unittesting import DeferrableViewTestCase
 
 from FileBrowser import scheme_generator as schemes
-from FileBrowser.common import BROWSE_SYNTAX, RENAME_SYNTAX
+from FileBrowser.lib.common import BROWSE_SYNTAX, RENAME_SYNTAX
 
 
 class DiredSyntaxTest(DeferrableViewTestCase):

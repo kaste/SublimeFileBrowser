@@ -246,7 +246,7 @@ class ReportEvent(FileSystemEventHandler):
             return
 
         # common may have been reloaded since the observer started.
-        from .common import listings
+        from .lib.common import listings
         affected = set()
         for path in (event.src_path, getattr(event, 'dest_path', '')):
             if not path:
@@ -302,7 +302,7 @@ class ReportEvent(FileSystemEventHandler):
             self.signatures[directory] = known
 
     def forget(self, directory: str):
-        from .common import listings
+        from .lib.common import listings
         listings.invalidate(directory)
         with self.lock:
             self.signatures.pop(directory, None)

@@ -17,7 +17,7 @@ import sublime
 from sublime import Region
 from sublime_plugin import EventListener, TextCommand
 
-from .common import (
+from .lib.common import (
     DiredBaseCommand, display_path_separator, relative_path, emit_event,
     NT, PARENT_SYM, RENAME_SYNTAX)
 from .lib.rename import (

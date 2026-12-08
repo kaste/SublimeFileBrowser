@@ -20,7 +20,7 @@ import sublime_plugin
 from sublime import Region
 from sublime_plugin import TextCommand, WindowCommand, EventListener
 
-from .common import (
+from .lib.common import (
     DiredBaseCommand, hijack_window, get_group, emit_event,
     MARK_OPTIONS, NT, OSX, PARENT_SYM, sort_nicely, sync_view_watches, FilterSnapshot, filter_snapshots, split_filter_query)
 

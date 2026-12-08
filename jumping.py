@@ -5,7 +5,7 @@ from sublime_plugin import ListInputHandler, TextCommand, WindowCommand
 import os
 from os.path import isdir, basename
 
-from .common import DiredBaseCommand, display_path
+from .lib.common import DiredBaseCommand, display_path
 from .dired_misc import open_in_new_window
 from .lib.utils import directory_key
 from .lib.show import show

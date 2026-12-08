@@ -8,7 +8,7 @@ from unittest import TestCase, mock, skipIf
 
 from unittesting import DeferrableTestCase
 
-from FileBrowser.common import emit_event, listings
+from FileBrowser.lib.common import emit_event, listings
 
 fs_observer = importlib.import_module('FileBrowser.0_dired_fs_observer')
 
