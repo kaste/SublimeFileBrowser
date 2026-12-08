@@ -23,7 +23,7 @@ from .common import (
 from .lib.rename import (
     RenameMove, no_replace_rename_available, plan_renames, rename_no_replace)
 from . import prompt
-from .busy_spinner import busy_indicator
+from .lib.busy_spinner import busy_indicator
 
 if NT:
     import ctypes
