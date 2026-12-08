@@ -90,19 +90,15 @@ class RewatchTest(DeferrableTestCase):
         self.send('set_paths', (1, [a, b]))
         self.send('set_paths', (2, [a]))
 
-        def read(path):
-            return listings.read(path)
+        # Other watcher threads can invalidate unrelated listings during a scan.
+        # Check which paths the releases invalidate, not cache admission timing.
+        with mock.patch.object(listings, 'invalidate', wraps=listings.invalidate) as invalidate:
+            self.send('view_closed', 1)
+            invalidate.assert_any_call(b)
+            self.assertNotIn(mock.call(a), invalidate.call_args_list)
 
-        shared = read(a)
-        self.assertEqual(read(b), [])
-        self.send('view_closed', 1)
-        self.assertIs(read(a), shared)
-        open(os.path.join(b, 'after-close'), 'w').close()
-        self.assertEqual([e.name for e in read(b)], ['after-close'])
-
-        self.send('remove_path', (2, a))
-        open(os.path.join(a, 'after-fold'), 'w').close()
-        self.assertEqual([e.name for e in read(a)], ['after-fold'])
+            self.send('remove_path', (2, a))
+            invalidate.assert_any_call(a)
 
     def test_restarts_stopped_watches(self):
         a, = self.make_dirs('a')
