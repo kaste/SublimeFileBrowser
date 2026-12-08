@@ -4,7 +4,7 @@ import tempfile
 import sublime
 from unittesting import DeferrableViewTestCase
 
-from FileBrowser.show import retarget_dired_view
+from FileBrowser.lib.show import retarget_dired_view
 
 
 class HorizontalNavigationTest(DeferrableViewTestCase):

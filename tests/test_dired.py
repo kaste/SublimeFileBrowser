@@ -3,7 +3,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from FileBrowser import common, dired
+from FileBrowser import dired
+from FileBrowser.lib import common
 from FileBrowser.dired import existing_directories
 
 

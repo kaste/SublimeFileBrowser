@@ -10,7 +10,7 @@ import sublime
 from unittesting import DeferrableViewTestCase
 
 from FileBrowser import scheme_generator as schemes
-from FileBrowser.show import create_dired_view, retarget_dired_view
+from FileBrowser.lib.show import create_dired_view, retarget_dired_view
 
 
 class SchemeGeneratorTest(DeferrableViewTestCase):

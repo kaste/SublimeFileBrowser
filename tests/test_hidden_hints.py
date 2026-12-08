@@ -6,7 +6,7 @@ from unittest.mock import patch
 import sublime
 from unittesting import DeferrableTestCase
 
-from FileBrowser.show import create_dired_view, retarget_dired_view
+from FileBrowser.lib.show import create_dired_view, retarget_dired_view
 
 
 class HiddenHintsTest(DeferrableTestCase):

@@ -1,7 +1,7 @@
 import os
 from unittest import TestCase, mock
 
-from FileBrowser.common import display_path
+from FileBrowser.lib.common import display_path
 
 
 class DisplayPathTest(TestCase):

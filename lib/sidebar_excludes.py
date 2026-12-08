@@ -8,7 +8,7 @@ from typing import Callable, Iterable, NamedTuple, TypeVar
 
 import sublime
 
-from .lib.utils import directory_key
+from .utils import directory_key
 
 # os.path.normcase folds case only on Windows.
 FOLD_CASE = os.name == 'nt'

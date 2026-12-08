@@ -6,7 +6,8 @@ import sublime
 from unittesting import DeferrableViewTestCase
 
 from FileBrowser import jumping
-from FileBrowser.show import create_dired_view, retarget_dired_view
+from FileBrowser.lib import jump_points
+from FileBrowser.lib.show import create_dired_view, retarget_dired_view
 
 
 class JumpPanelTest(DeferrableViewTestCase):
@@ -109,7 +110,7 @@ class JumpPanelTest(DeferrableViewTestCase):
         for path in self.points.values():
             os.mkdir(path)
 
-        points = mock.patch.object(jumping, 'load_jump_points', return_value=self.points)
+        points = mock.patch.object(jump_points, 'load', return_value=self.points)
         points.start()
         self.addCleanup(points.stop)
         # Newly opened browsers would otherwise launch VCS processes in the fixture.

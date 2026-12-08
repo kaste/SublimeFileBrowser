@@ -6,9 +6,9 @@ from unittest.mock import patch
 import sublime
 from unittesting import DeferrableTestCase
 
-from FileBrowser.common import DiredBaseCommand, FilterSnapshot, filter_snapshots
+from FileBrowser.lib.common import DiredBaseCommand, FilterSnapshot, filter_snapshots
 from FileBrowser.prompt import dired_complete
-from FileBrowser.show import create_dired_view, retarget_dired_view
+from FileBrowser.lib.show import create_dired_view, retarget_dired_view
 
 
 class SidebarExcludesTest(DeferrableTestCase):

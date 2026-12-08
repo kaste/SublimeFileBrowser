@@ -5,7 +5,8 @@ import importlib.util
 import os
 from unittest import TestCase, mock
 
-from FileBrowser import common, dired_file_operations as operations
+from FileBrowser import dired_file_operations as operations
+from FileBrowser.lib import common
 
 
 class WindowsClipboardTest(TestCase):
@@ -115,7 +116,7 @@ class WindowsClipboardTest(TestCase):
     def setUp(self):
         # Load an isolated copy, including on Linux: do not replace the live
         # module's native handles or register any Windows clipboard formats.
-        path = os.path.join(os.path.dirname(common.__file__), 'lib', 'windows_clipboard.py')
+        path = os.path.join(os.path.dirname(common.__file__), 'windows_clipboard.py')
         spec = importlib.util.spec_from_file_location('filebrowser_clipboard_test', path)
         self.clipboard = importlib.util.module_from_spec(spec)
         user32 = mock.Mock()

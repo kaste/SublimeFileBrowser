@@ -7,10 +7,10 @@ from unittest import TestCase, mock
 import sublime
 from unittesting import DeferrableViewTestCase
 
-from FileBrowser import common
-from FileBrowser.common import BROWSE_SYNTAX, COMPACT_SYNTAX, FilterSnapshot, ListingItem
+from FileBrowser.lib import common
+from FileBrowser.lib.common import BROWSE_SYNTAX, COMPACT_SYNTAX, FilterSnapshot, ListingItem
 from FileBrowser.dired import COMPACT_TAGS, SEPARATOR, format_items, render_items
-from FileBrowser.show import retarget_dired_view
+from FileBrowser.lib.show import retarget_dired_view
 from FileBrowser.status import update_visibility_status
 
 

@@ -2,7 +2,7 @@ import os
 
 from unittesting import DeferrableViewTestCase
 
-from FileBrowser.common import DiredBaseCommand
+from FileBrowser.lib.common import DiredBaseCommand
 
 
 class ListingRegionTest(DeferrableViewTestCase):

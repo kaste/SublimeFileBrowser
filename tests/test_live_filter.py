@@ -1,15 +1,15 @@
 import os
-import importlib
 import tempfile
 from unittest import mock
 
 import sublime
 from unittesting import DeferrableViewTestCase
 
+from FileBrowser.lib import watcher
 from FileBrowser.dired import DiredRefreshOnFocus
-from FileBrowser.common import DiredBaseCommand, listings
+from FileBrowser.lib.common import DiredBaseCommand, listings
 from FileBrowser.dired_misc import DiredContextProvider, DiredFilterPanelFocus, dired_fuzzy_search
-from FileBrowser.show import retarget_dired_view
+from FileBrowser.lib.show import retarget_dired_view
 
 
 class LiveFilterTest(DeferrableViewTestCase):
@@ -100,16 +100,15 @@ class LiveFilterTest(DeferrableViewTestCase):
             path = os.path.join(root, 'new')
             open(path, 'w').close()
             handler = DiredRefreshOnFocus()
-            watcher = importlib.import_module('FileBrowser.0_dired_fs_observer')
-            with mock.patch.object(watcher, 'observer', None):
+            with mock.patch.object(watcher, 'is_active', return_value=False):
                 handler.on_activated(self.view)
                 self.assertNotIn(path, settings.get('dired_index'))
 
             settings.set('dired_autorefresh', True)
-            with mock.patch.object(watcher, 'observer', mock.Mock()):
+            with mock.patch.object(watcher, 'is_active', return_value=True):
                 handler.on_activated(self.view)
                 self.assertNotIn(path, settings.get('dired_index'))
-            with mock.patch.object(watcher, 'observer', None):
+            with mock.patch.object(watcher, 'is_active', return_value=False):
                 handler.on_activated(self.view)
                 self.assertIn(path, settings.get('dired_index'))
 

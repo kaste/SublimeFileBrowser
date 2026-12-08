@@ -1,38 +1,15 @@
 # coding: utf8
 import sublime
-from sublime import status_message, ok_cancel_dialog, load_settings, save_settings, Region
+from sublime import status_message, ok_cancel_dialog, load_settings, Region
 from sublime_plugin import ListInputHandler, TextCommand, WindowCommand
 import os
 from os.path import isdir, basename
 
-from .common import DiredBaseCommand, display_path
-from .dired_misc import open_in_new_window
+from .lib import jump_points
+from .lib.common import DiredBaseCommand, display_path
+from .lib.new_window import open_in_new_window
 from .lib.utils import directory_key
-from .show import show
-
-
-def load_jump_points():
-    return load_settings('dired.sublime-settings').get('dired_jump_points', {})
-
-
-def save_jump_points(points, reverse=False):
-    if reverse:
-        points = dict((n, t) for t, n in points.items())
-    load_settings('dired.sublime-settings').set('dired_jump_points', points)
-    save_settings('dired.sublime-settings')
-
-
-def jump_points():
-    sorted_jp = sorted(load_jump_points().items(), key=lambda x: x[0].lower())
-    return sorted_jp
-
-
-def jump_targets():
-    return load_jump_points()
-
-
-def jump_names():
-    return {t: n for n, t in load_jump_points().items()}
+from .lib.show import show
 
 
 class dired_jump(WindowCommand):
@@ -47,7 +24,7 @@ class dired_jump(WindowCommand):
             return
 
         handler, self.handler = self.handler, None
-        target = load_jump_points().get(bookmark)
+        target = jump_points.load().get(bookmark)
         if not target:
             return
 
@@ -78,7 +55,7 @@ class JumpPointInputHandler(ListInputHandler):
         return ''
 
     def list_items(self):
-        points = jump_points()
+        points = jump_points.sorted_points()
         if not points:
             hint = 'No jump points. Press P in a browser to add one.'
             return [sublime.ListInputItem(hint, None)]
@@ -119,9 +96,9 @@ def jump_to(window, name, target, new_window):
     if not isdir(target):
         msg = f"Can't jump to '{name} → {target}'.\n\nRemove that jump point?"
         if ok_cancel_dialog(msg):
-            points = load_jump_points()
+            points = jump_points.load()
             points.pop(name, None)
-            save_jump_points(points)
+            jump_points.save(points)
             view = window.active_view()
             if view and view.settings().get('dired_path'):
                 view.run_command('dired_refresh')
@@ -157,7 +134,7 @@ def browser_for_jump(window, target):
 
 class dired_edit_jump_point(TextCommand, DiredBaseCommand):
     def run(self, edit, item=False):
-        self.names = jump_names()
+        self.names = jump_points.jump_names()
         self.project_path = item and item[1] or self.path
         self.item = item
         name = item and item[0] or self.names.get(self.project_path)
@@ -186,7 +163,7 @@ class dired_edit_jump_point(TextCommand, DiredBaseCommand):
         else:
             status_message("Jump point wasn't created")
             return
-        save_jump_points(self.names, reverse=True)
+        jump_points.save(self.names, reverse=True)
         if self.item:
             self.view.run_command('dired_jump_list', {"reuse": True})
         else:
@@ -206,7 +183,7 @@ class dired_jump_list_render(TextCommand):
     def render(self):
         self.view_width = 79
         self.col_padding = 2
-        self.jump_points = jump_points()
+        self.jump_points = jump_points.sorted_points()
         self.names = [name for name, _ in self.jump_points]
         content = "Jump to…\n" + "—" * self.view_width + "\n\n"
 
@@ -289,5 +266,5 @@ class dired_project_edit_jump_point(TextCommand):
 
 def selected_jump_point(view):
     row, _ = view.rowcol(view.sel()[0].a)
-    points = jump_points()
+    points = jump_points.sorted_points()
     return points[row - 3] if 0 <= row - 3 < len(points) else None

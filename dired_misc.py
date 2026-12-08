@@ -20,8 +20,10 @@ import sublime_plugin
 from sublime import Region
 from sublime_plugin import TextCommand, WindowCommand, EventListener
 
-from .common import (
-    DiredBaseCommand, hijack_window, get_group, emit_event,
+from .lib.new_window import open_in_new_window
+from .lib.watcher import emit_event
+from .lib.common import (
+    DiredBaseCommand, hijack_window, get_group,
     MARK_OPTIONS, NT, OSX, PARENT_SYM, sort_nicely, sync_view_watches, FilterSnapshot, filter_snapshots, split_filter_query)
 
 
@@ -227,16 +229,6 @@ class dired_open_in_new_window(TextCommand, DiredBaseCommand):
             return sublime.status_message('Nothing chosen')
 
         open_in_new_window(files, cwd=self.path)
-
-
-def open_in_new_window(files, cwd=None):
-    executable_path = sublime.executable_path()
-    if OSX:
-        app_path = executable_path[:executable_path.rfind(".app/") + 5]
-        executable_path = app_path + "Contents/SharedSupport/bin/subl"
-    # Dispatch to the window opened by -n, independently of current focus.
-    items = [executable_path, '-n', '--command', 'dired_finish_open_in_new_window']
-    subprocess.Popen(items + files, cwd=None if NT else cwd)
 
 
 class dired_finish_open_in_new_window(WindowCommand):
