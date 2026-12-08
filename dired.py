@@ -18,7 +18,7 @@ from .lib.common import (
 from .lib.sidebar_excludes import project_root_for_path, resolve_project_root
 from .lib import prompt
 from .lib.show import show, create_dired_view, focus_rename_mode, retarget_dired_view
-from .jumping import jump_names
+from .lib.jump_points import jump_names
 
 
 ICON    = '𝌆'

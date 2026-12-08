@@ -5,7 +5,8 @@ from unittest import mock
 import sublime
 from unittesting import DeferrableTestCase
 
-from FileBrowser import dired_misc, jumping
+from FileBrowser import dired_misc
+from FileBrowser.lib import jump_points
 
 
 class JumpWindowTest(DeferrableTestCase):
@@ -26,7 +27,7 @@ class JumpWindowTest(DeferrableTestCase):
         points = {'Target': os.path.join(folder.name, '')}
 
         activate = sublime.Window.bring_to_front
-        with mock.patch.object(jumping, 'load_jump_points', return_value=points), \
+        with mock.patch.object(jump_points, 'load', return_value=points), \
                 mock.patch.object(dired_misc, 'CallVCS'), \
                 mock.patch.object(dired_misc, 'sublime', wraps=sublime) as api, \
                 mock.patch.object(sublime.Window, 'bring_to_front', autospec=True,
