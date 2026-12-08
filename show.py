@@ -3,7 +3,7 @@ import os
 import sublime
 
 from .lib.utils import directory_key
-from .sidebar_excludes import project_root_for_path, resolve_project_root
+from .lib.sidebar_excludes import project_root_for_path, resolve_project_root
 from .common import (
     BROWSE_SYNTAX, DiredBaseCommand, first, calc_width, get_group,
     history_push

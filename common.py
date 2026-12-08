@@ -18,7 +18,7 @@ from sublime import Region
 
 from . import status
 from .lib.utils import directory_key
-from .sidebar_excludes import SidebarExcludes
+from .lib.sidebar_excludes import SidebarExcludes
 
 flatten = chain.from_iterable
 PLATFORM = sublime.platform()

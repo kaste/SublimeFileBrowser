@@ -15,7 +15,7 @@ from .common import (
     history_replace, NT, PARENT_SYM, active_filter_query, filter_entries,
     BROWSE_SYNTAX, COMPACT_SYNTAX, listings, sync_view_watches, filter_snapshots,
     path_error, is_windows_directory_link, display_path_separator, empty_note)
-from .sidebar_excludes import project_root_for_path, resolve_project_root
+from .lib.sidebar_excludes import project_root_for_path, resolve_project_root
 from . import prompt
 from .show import show, create_dired_view, focus_rename_mode, retarget_dired_view
 from .jumping import jump_names
