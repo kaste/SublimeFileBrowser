@@ -7,7 +7,7 @@ from os.path import isdir, basename
 
 from .lib import jump_points
 from .lib.common import DiredBaseCommand, display_path
-from .dired_misc import open_in_new_window
+from .lib.new_window import open_in_new_window
 from .lib.utils import directory_key
 from .lib.show import show
 
