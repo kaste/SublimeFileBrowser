@@ -5,7 +5,7 @@ import sublime
 from unittesting import DeferrableViewTestCase
 
 from FileBrowser.common import PARENT_SYM
-from FileBrowser.show import retarget_dired_view
+from FileBrowser.lib.show import retarget_dired_view
 
 
 class HeaderNavigationTest(DeferrableViewTestCase):

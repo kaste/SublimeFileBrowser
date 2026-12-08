@@ -9,7 +9,7 @@ from unittesting import DeferrableViewTestCase
 
 from FileBrowser import dired_file_operations as operations
 from FileBrowser.common import BROWSE_SYNTAX
-from FileBrowser.show import retarget_dired_view
+from FileBrowser.lib.show import retarget_dired_view
 
 
 class RenameCollisionTest(DeferrableViewTestCase):

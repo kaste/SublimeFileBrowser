@@ -9,7 +9,7 @@ from unittesting import DeferrableViewTestCase
 from FileBrowser.dired import DiredRefreshOnFocus
 from FileBrowser.common import DiredBaseCommand, listings
 from FileBrowser.dired_misc import DiredContextProvider, DiredFilterPanelFocus, dired_fuzzy_search
-from FileBrowser.show import retarget_dired_view
+from FileBrowser.lib.show import retarget_dired_view
 
 
 class LiveFilterTest(DeferrableViewTestCase):

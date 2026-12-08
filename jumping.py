@@ -8,7 +8,7 @@ from os.path import isdir, basename
 from .common import DiredBaseCommand, display_path
 from .dired_misc import open_in_new_window
 from .lib.utils import directory_key
-from .show import show
+from .lib.show import show
 
 
 def load_jump_points():

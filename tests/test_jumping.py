@@ -6,7 +6,7 @@ import sublime
 from unittesting import DeferrableViewTestCase
 
 from FileBrowser import jumping
-from FileBrowser.show import create_dired_view, retarget_dired_view
+from FileBrowser.lib.show import create_dired_view, retarget_dired_view
 
 
 class JumpPanelTest(DeferrableViewTestCase):

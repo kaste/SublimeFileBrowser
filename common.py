@@ -872,7 +872,7 @@ class DiredBaseCommand:
         if not window:
             return   # view has been closed already
 
-        from .show import show
+        from .lib.show import show
         show(
             window,
             entry['path'],
