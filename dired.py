@@ -3,20 +3,18 @@ from __future__ import annotations
 from collections import defaultdict
 import os
 from os.path import basename, dirname, isdir, exists, join
-import sys
-from textwrap import dedent
 from datetime import datetime
 import sublime
 from sublime import Region
 from sublime_plugin import EventListener, WindowCommand, TextCommand
 
 from .lib.common import (
-    DiredBaseCommand, ListingItem, calc_width, display_path, emit_event, get_group, hijack_window,
+    DiredBaseCommand, ListingItem, calc_width, display_path, get_group, hijack_window,
     history_replace, NT, PARENT_SYM, active_filter_query, filter_entries,
     BROWSE_SYNTAX, COMPACT_SYNTAX, listings, sync_view_watches, filter_snapshots,
     path_error, is_windows_directory_link, display_path_separator, empty_note)
 from .lib.sidebar_excludes import project_root_for_path, resolve_project_root
-from .lib import prompt
+from .lib import prompt, watcher
 from .lib.show import show, create_dired_view, focus_rename_mode, retarget_dired_view
 from .lib.jump_points import jump_names
 
@@ -42,16 +40,6 @@ def plugin_loaded():
         for v in w.views():
             if v.settings() and v.settings().get("dired_path"):
                 v.run_command("dired_refresh")
-
-    dfsobserver = 'FileBrowser.0_dired_fs_observer'
-    if dfsobserver not in sys.modules or sys.modules[dfsobserver].Observer is None:
-        print(dedent('''
-            FileBrowser: watchdog is not importable; filesystem changes will not trigger refreshes.
-            You can still manually refresh a dired view with `[r]`.
-             • If you installed via Package Control, make sure to restart Sublime Text often enough
-               to give it a chance to install the required dependencies.
-             • If you installed manually, then refer the Readme on how to install dependencies as well.
-        '''))  # noqa: E501
 
     settings = sublime.load_settings('dired.sublime-settings')
     autorefresh = settings.get('dired_autorefresh', None)
@@ -749,8 +737,7 @@ class DiredRefreshOnFocus(EventListener):
             return
         if not settings.get('dired_autorefresh', True):
             return
-        module = sys.modules.get(f'{__package__}.0_dired_fs_observer')
-        if not getattr(module, 'observer', None):
+        if not watcher.is_active():
             view.run_command('dired_rescan')
 
 
@@ -1058,9 +1045,9 @@ class dired_expand(TextCommand, DiredBaseCommand):
         self.update_filter_highlight()
         self.refresh_clipboard_highlights()
         if self.view.settings().get('dired_autorefresh', True):
-            emit_event('add_paths', (self.view.id(), [path]))
+            watcher.emit_event('add_paths', (self.view.id(), [path]))
         else:
-            emit_event('stop_watch', self.view.id())
+            watcher.emit_event('stop_watch', self.view.id())
 
 
 class dired_fold(TextCommand, DiredBaseCommand):
@@ -1244,7 +1231,7 @@ class dired_fold(TextCommand, DiredBaseCommand):
         if self.view.settings().get('dired_autorefresh', True):
             emit_event('remove_path', (self.view.id(), self.index[start_line - 1]))
         else:
-            emit_event('stop_watch', self.view.id())
+            watcher.emit_event('stop_watch', self.view.id())
 
 
 class dired_up(TextCommand, DiredBaseCommand):

@@ -2,7 +2,6 @@
 from __future__ import annotations
 import re
 import os
-import sys
 import stat
 from os.path import isdir, join, basename
 import fnmatch
@@ -17,6 +16,7 @@ import sublime
 from sublime import Region
 
 from . import status
+from .watcher import emit_event
 from .utils import directory_key
 from .sidebar_excludes import SidebarExcludes
 
@@ -197,15 +197,6 @@ def hijack_window():
         else:
             sublime.set_timeout(
                 lambda: sublime.windows()[-1].run_command("dired", {"immediate": True}), 1)
-
-
-def emit_event(event_type: str, payload: object):
-    '''Notify our filesystem observer about changes in our views'''
-    # Look the observer up on each call, either module may have been reloaded since
-    fs_observer = sys.modules.get(f'{__package__.rpartition(".")[0]}.0_dired_fs_observer')
-    observer = getattr(fs_observer, 'observer', None)
-    if observer:
-        observer.post(event_type, payload)
 
 
 def sync_view_watches(view):

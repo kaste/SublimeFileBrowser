@@ -8,12 +8,32 @@ from unittest import TestCase, mock, skipIf
 
 from unittesting import DeferrableTestCase
 
-from FileBrowser.lib.common import emit_event, listings
+from FileBrowser.lib import watcher
+from FileBrowser.lib.common import listings
+from FileBrowser.lib.watcher import emit_event
 
 fs_observer = importlib.import_module('FileBrowser.0_dired_fs_observer')
 
 if fs_observer.Observer:
     from watchdog.events import DirModifiedEvent, FileCreatedEvent, FileModifiedEvent, FileMovedEvent
+
+
+class WatcherLifecycleTest(TestCase):
+    def test_only_delivers_events_while_the_plugin_is_loaded(self):
+        with mock.patch.object(fs_observer, 'Observer', True), \
+                mock.patch.object(fs_observer, 'ObservePaths') as create, \
+                mock.patch.object(fs_observer, 'observer', None), \
+                mock.patch.object(watcher, '_post', None):
+            fs_observer.plugin_loaded()
+            self.assertTrue(watcher.is_active())
+            emit_event('stop_watch', 1)
+
+            fs_observer.plugin_unloaded()
+            self.assertFalse(watcher.is_active())
+            emit_event('stop_watch', 2)
+
+            create.return_value.post.assert_called_once_with('stop_watch', 1)
+            create.return_value.stop.assert_called_once_with()
 
 
 @skipIf(fs_observer.Observer is None, 'watchdog is not importable')
@@ -210,7 +230,7 @@ class EmitEventTest(DeferrableTestCase):
         os.mkdir(self.a)
         self.watcher = fs_observer.ObservePaths()
         self.addCleanup(self.watcher.stop)
-        patcher = mock.patch.object(fs_observer, 'observer', self.watcher)
+        patcher = mock.patch.object(watcher, '_post', self.watcher.post)
         self.addCleanup(patcher.stop)
         patcher.start()
 

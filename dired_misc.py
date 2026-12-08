@@ -21,8 +21,9 @@ from sublime import Region
 from sublime_plugin import TextCommand, WindowCommand, EventListener
 
 from .lib.new_window import open_in_new_window
+from .lib.watcher import emit_event
 from .lib.common import (
-    DiredBaseCommand, hijack_window, get_group, emit_event,
+    DiredBaseCommand, hijack_window, get_group,
     MARK_OPTIONS, NT, OSX, PARENT_SYM, sort_nicely, sync_view_watches, FilterSnapshot, filter_snapshots, split_filter_query)
 
 
