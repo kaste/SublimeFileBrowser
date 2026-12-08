@@ -1,13 +1,10 @@
 import os
-from functools import partial
-from weakref import WeakValueDictionary
 
 import sublime
 
 
-# The input panel's submit callback owns the prompt. Tab can find it by panel
-# id, without keeping the caller's callback alive after the panel is closed.
-_prompts = WeakValueDictionary()
+# Only open input panels can dispatch Tab completion.
+_prompts = {}
 
 
 def prompt_for_directory(window, message, initial_path, on_done):
@@ -38,17 +35,20 @@ class _DirectoryPrompt:
         self.on_done = on_done
 
     def show(self, path):
-        panel = self.window.show_input_panel(
-            self.message, path, partial(self.submit, path), None, None
-        )
-        panel.settings().set('dired_prompt', True)
-        _prompts[panel.id()] = self
+        def close():
+            _prompts.pop(panel_id, None)
 
-    def submit(self, previous_path, value):
-        if validate_directory(value):
-            self.on_done(os.path.abspath(value))
-        else:
-            self.show(previous_path)
+        def submit(value):
+            close()
+            if validate_directory(value):
+                self.on_done(os.path.abspath(value))
+            else:
+                self.show(path)
+
+        panel = self.window.show_input_panel(self.message, path, submit, None, close)
+        panel_id = panel.id()
+        _prompts[panel_id] = self
+        panel.settings().set('dired_prompt', True)
 
 
 def validate_directory(path):

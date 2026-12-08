@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 import sublime
 from unittesting import DeferrableViewTestCase
 
-from FileBrowser.lib.prompt import prompt_for_directory
+from FileBrowser.lib.prompt import choose_directory_completion, prompt_for_directory
 
 
 class DirectoryPromptTest(DeferrableViewTestCase):
@@ -18,6 +18,19 @@ class DirectoryPromptTest(DeferrableViewTestCase):
         self.assertEqual((message, path), ('Directory:', '.' + os.sep))
         submit('.')
         done.assert_called_once_with(os.path.abspath('.'))
+        choose_directory_completion(window.show_input_panel.return_value, '.', ['old'])
+        window.show_quick_panel.assert_not_called()
+
+    def test_cancel_unregisters_the_panel_without_submitting(self):
+        window = Mock()
+        done = Mock()
+        prompt_for_directory(window, 'Directory:', '.', done)
+
+        cancel = window.show_input_panel.call_args.args[4]
+        cancel()
+        choose_directory_completion(window.show_input_panel.return_value, '.', ['old'])
+        window.show_quick_panel.assert_not_called()
+        done.assert_not_called()
 
     def test_invalid_directory_retries_without_losing_the_callback(self):
         window = Mock()
